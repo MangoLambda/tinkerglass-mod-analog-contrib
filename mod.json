@@ -109,7 +109,9 @@
       "cp_hook.bin": {
         "src": "hook/cp_hook.c",
         "ld": "hook/cp_hook.ld",
-        "max": 6912
+        "max": 6912,
+        "cflags": ["-Oz", "-nostdlib", "-fno-stack-protector", "-ffunction-sections", "-fdata-sections", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables"],
+        "ldflags": ["--gc-sections"]
       }
     }
   },

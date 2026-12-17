@@ -5,6 +5,10 @@
  * Loaded into free CP ITCM (0x0006e500, 6,912 B) by view/load.c via a 1-word branch patch in CP
  * FreeRTOS Idle (0x00004118). 100% volatile RAM; leaving analog reloads stock firmware.
  */
+#include "../gen/tg_analog_contract.h"
+#if TG_CP_LAYOUT == 2
+#include "cp_hook_n3.c"
+#else
 #include <stdint.h>
 #include <stddef.h>
 #include "cp_offload.h"
@@ -141,3 +145,5 @@ void cp_hook_idle(void)
         idle_spins = 0u;
     }
 }
+
+#endif /* TG_CP_LAYOUT == 2 */

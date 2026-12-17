@@ -70,6 +70,14 @@
     "dc_track": 256,
     "dc_quick": 16777216
   },
+  "caps": {
+    "$comment": "Hardware features the port has for a platform: 1 = yes, 0 = not yet (compiled out or ignored). zv902 (Goggles 3 fw 01.00.1600) has all of them; zv300 (Goggles N3 fw 01.00.0900): cp = CP offload not ported yet (Goggles 3 CP addresses only), capture/record = DJI's capture loop and recorder hooks are Goggles 3 only, clock = no tested panel PLL on the N3, gfsk = 2.4 GHz agent pins not verified yet.",
+    "cp": { "zv902": 1, "zv300": 0 },
+    "capture": { "zv902": 1, "zv300": 0 },
+    "record": { "zv902": 1, "zv300": 0 },
+    "clock": { "zv902": 1, "zv300": 0 },
+    "gfsk": { "zv902": 1, "zv300": 0 }
+  },
   "record": {
     "$comment": "DJI's recordings (record.c, movtime.c): DJI_nnnn.MOV in DCIM's folders on the SD card, as DJI's media service names them. After a recording of ours stops, its files get frame times that add up to the time it took: they are looked for until settle_ms after the stop, and one of fewer than min_frames frames, or whose frames do not last the time between the presses within slack_ms for a whole number of fields (frames lost), is left as it is.",
     "dcim": "/mnt/media_rw/sdcard0/DCIM",

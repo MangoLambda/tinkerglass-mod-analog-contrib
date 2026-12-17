@@ -318,7 +318,7 @@ static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t c
         if (!word_is(tty, HOOK_AT + (uint32_t)i, w)) { fail("the hook did not arrive whole"); goto out; }
     }
     if (stopped()) goto out;
-    if (cp && cp_n >= 4) {
+    if (TG_CAPS_CP && cp && cp_n >= 4) {
         if (word_is(tty, CP_IDLE_PATCH_GLOB, CP_IDLE_ORIG_WORD)) {
             if (fb_send(fd, NULL, cp, cp_n) < 0 ||
                 console(tty, o, sizeof o, "mc 0x%x 0x%x 0x%x", DOWNLOAD, CP_HOOK_LOAD_GLOBAL, (unsigned)(cp_n + 0xfff) & ~0xfffu) < 0) {

@@ -59,6 +59,12 @@
 #define TG_CAL_DC_TRACK 256
 #define TG_CAL_DC_QUICK 16777216
 
+#define TG_CAPS_CP 1
+#define TG_CAPS_CAPTURE 1
+#define TG_CAPS_RECORD 1
+#define TG_CAPS_CLOCK 1
+#define TG_CAPS_GFSK 1
+
 #define TG_RECORD_DCIM "/mnt/media_rw/sdcard0/DCIM"
 #define TG_RECORD_PREFIX "DJI_"
 #define TG_RECORD_SUFFIX ".MOV"

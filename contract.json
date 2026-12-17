@@ -70,6 +70,22 @@
     "dc_track": 256,
     "dc_quick": 16777216
   },
+  "ring": {
+    "$comment": "The receive ring and frame buffer in SHARERAM: base, ms = ring length in 122880-byte subframes (zv902 6 subframes at 0x732f0000, measured quiet at 20 MHz on Goggles 3; zv300 3 subframes at 0x732a0000 = 0x732a0000..0x732fa000, above stock's 0x73200000..0x7329dfff buffers and below the 0x7330d000 stock RXDFE area that analog-n3 found needs the seize fix, with the 64 KiB frame buffer right after at 0x732fa000). mpu_srd/mpu_rasr are MPU region 13 (2 MiB at 0x73200000) subregion disable mask and RASR: zv902 caches 0x732c0000..0x733bffff (SRD 0x87), zv300 caches 0x73280000..0x733bffff (SRD 0x83).",
+    "base": { "zv902": 1932460032, "zv300": 1932132352 },
+    "ms": { "zv902": 6, "zv300": 3 },
+    "out": { "zv902": 1933197312, "zv300": 1932500992 },
+    "mpu_srd": { "zv902": 135, "zv300": 131 },
+    "mpu_rasr": { "zv902": 319522601, "zv300": 319521577 }
+  },
+  "ants": {
+    "$comment": "The receiver chains: mask = dump engine antenna bits that exist (zv902 all four; zv300 RXDFE2+3 only = 0x0c, from analog-n3), count, all = settings combine value for the most antennas (zv902 2 = all four combined, zv300 1 = two combined), default = combine default, meters = 1 when the hook can pick the best antenna from RXDFE tick/power counters (zv300 addresses not verified yet: 0, best one uses the lowest receiver of the mask).",
+    "mask": { "zv902": 15, "zv300": 12 },
+    "count": { "zv902": 4, "zv300": 2 },
+    "all": { "zv902": 2, "zv300": 1 },
+    "default": { "zv902": 2, "zv300": 1 },
+    "meters": { "zv902": 1, "zv300": 0 }
+  },
   "caps": {
     "$comment": "Hardware features the port has for a platform: 1 = yes, 0 = not yet (compiled out or ignored). zv902 (Goggles 3 fw 01.00.1600) has all of them; zv300 (Goggles N3 fw 01.00.0900): cp = CP offload not ported yet (Goggles 3 CP addresses only), capture/record = DJI's capture loop and recorder hooks are Goggles 3 only, clock = no tested panel PLL on the N3, gfsk = 2.4 GHz agent pins not verified yet.",
     "cp": { "zv902": 1, "zv300": 0 },

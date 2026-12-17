@@ -355,11 +355,11 @@ COLD static uint32_t tune_5g_sync(uint32_t nf, uint32_t *out_ms)
  * from 0x733c0000 up, inside the "dump area" 0x731d8000..0x733bffff. A ring across stock's part carries its samples in
  * every lap: as 8-bit I/Q of four antennas they were 16 times too loud, torn lines every 4 ms and the gain pulled down.
  * 0x732f0000..0x733bffff is quiet at both: 6 subframes of ring and the frame buffer. */
-#define PK_RING_BASE  0x732f0000u
-#define PK_RING_MS    6u
-#define PK_RING_MAX   (PK_RING_MS * PK_SUBFRAME)    /* 0xb4000: ends at 0x733a4000 */
+#define PK_RING_BASE  TG_RING_BASE
+#define PK_RING_MS    TG_RING_MS
+#define PK_RING_MAX   (PK_RING_MS * PK_SUBFRAME)
 #define PK_RING_LEN   g_pk_len
-#define PK_OUT_CACHED 0x733a4000u   /* frame buffer right after the ring, inside R13 (64 KiB, to 0x733b4000) */
+#define PK_OUT_CACHED TG_RING_OUT   /* frame buffer right after the ring, inside R13 (64 KiB) */
 
 #define SCB_CCR       0xe000ed14u
 #define SCB_CCSIDR    0xe000ed80u
@@ -565,14 +565,14 @@ static void pk_dcache_all(uint32_t reg)
     __asm__ volatile("dsb sy\n\tisb sy\n\t" ::: "memory");
 }
 
-/* MPU R13: write-back cacheable Normal memory over the ring and the frame buffer,
- * 0x732c0000..0x733bffff (2 MiB at 0x73200000 with subregions 0, 1, 2, 7 off). It takes
- * priority over R12, the hook's non-cacheable window on all of SHARERAM. */
+/* MPU R13: write-back cacheable Normal memory over the ring and the frame buffer (2 MiB
+ * at 0x73200000, subregions from the contract: 0x732c0000.. / 0x73280000.. to 0x733bffff).
+ * It takes priority over R12, the hook's non-cacheable window on all of SHARERAM. */
 static void pk_cache_regions(int on)
 {
     __asm__ volatile("cpsid i" ::: "memory");
     REG32(MPU_RBAR) = 0x73200000u | 0x10u | 13u;
-    REG32(MPU_RASR) = on ? 0x130b8729u : 0u;
+    REG32(MPU_RASR) = on ? (uint32_t)TG_RING_MPU_RASR : 0u;
     REG32(MPU_RNR)  = 12u;
     __asm__ volatile("dsb sy\n\tisb sy\n\tcpsie i" ::: "memory");
 }
@@ -1178,11 +1178,15 @@ COLD static void pk_args(uint32_t *ant_mask, uint32_t *n, uint32_t flags, uint32
     if (*ant_mask == 0u) *ant_mask = 0x04u;
     if (*n == 0u) *n = 32752u;
     if (*n > IQP_FRAME_MAX) *n = IQP_FRAME_MAX;
-    *cp_on = (TG_CAPS_CP && (flags & IQP_F_CP_OFFLOAD) && (flags & IQP_F_FOUR) && *ant_mask == 0x0fu && cp_is_ready()) ? 1u : 0u;
+#if !TG_ANTS_METERS
+    /* No receiver counters on this platform: a single-antenna stream uses the lowest receiver of the mask */
+    if (*ant_mask == TG_ANTS_MASK && !(flags & (IQP_F_COMBINE | IQP_F_FOUR))) *ant_mask = TG_ANTS_MASK & (0u - TG_ANTS_MASK);
+#endif
+    *cp_on = (TG_CAPS_CP && (flags & IQP_F_CP_OFFLOAD) && (flags & IQP_F_FOUR) && *ant_mask == TG_ANTS_MASK && cp_is_ready()) ? 1u : 0u;
     {
         *fmt = (*cp_on) ? IQP_FMT_IQ8_MRC4 :
-               ((flags & IQP_F_FOUR) && *ant_mask == 0x0fu) ? IQP_FMT_IQ8X4 :
-               ((flags & IQP_F_COMBINE) && *ant_mask == 0x0fu) ? IQP_FMT_PH8X2 : IQP_FMT_PHASE8;
+               ((TG_ANTS_COUNT == 4) && (flags & IQP_F_FOUR) && *ant_mask == TG_ANTS_MASK) ? IQP_FMT_IQ8X4 :
+               ((flags & IQP_F_COMBINE) && *ant_mask == TG_ANTS_MASK) ? IQP_FMT_PH8X2 : IQP_FMT_PHASE8;
         if (*fmt == IQP_FMT_IQ8X4 && *n > 3966u) *n = 3966u;
         if (*cp_on && *n > (CP_OUT_SLOT_MAX - (uint32_t)sizeof(struct iqp_frame_hdr) - IQP_IQ8_MRC4_PRELUDE) / 2u)
             *n = (CP_OUT_SLOT_MAX - (uint32_t)sizeof(struct iqp_frame_hdr) - IQP_IQ8_MRC4_PRELUDE) / 2u;
@@ -1466,7 +1470,7 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
         if (bw == 4u || bw == 5u || g_pk_sub == 0u) g_pk_sub = (bw == 5u) ? 2u * PK_SUBFRAME : PK_SUBFRAME;
         g_pk_gw.c4k = g_pk_gw.cpt / (g_pk_sub / 4096u);
         g_pk_len = pk_ring_len(flags);
-        g_pk_ant.on = ant_mask == 0x0fu && fmt != IQP_FMT_IQ8X4 && !cp_on;
+        g_pk_ant.on = TG_ANTS_METERS && ant_mask == TG_ANTS_MASK && fmt != IQP_FMT_IQ8X4 && !cp_on;
         if (fmt == IQP_FMT_IQ8X4 || cp_on) pk_cal_align();      /* all four in one mode: the records clean */
         if (cp_on) cp_run_job(CP_OP_RESET, 0u, 0u, 0u, 0u, 0u, 1u);
         pk_start(base, g_pk_ant.on ? pk_antenna_start() : ant_mask, flags);

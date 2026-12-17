@@ -110,16 +110,21 @@ static void band_step(int *b, int *c, int dir)
 #define BAR_X ((TG_UI_W - BAR_W) / 2)
 #define BAR_Y (TG_UI_H - BAR_H - 36)
 
-#define C_BAR      0xd8101214u
-#define C_BAR_EDGE 0x40ffffffu
-#define C_TILE     0xff1c1f23u
-#define C_TILE_ON  0xff2c3137u
-#define C_FOCUS    0xffffffffu
-#define C_CAPTION  0xff8e969du
-#define C_VALUE    0xffffffffu
-#define C_DIM      0xff5d656cu
-#define C_PENDING  0xffffb020u
-#define C_GOOD     0xff3ec46du
+static uint32_t with_alpha(uint32_t argb, unsigned alpha) { return (argb & 0x00ffffffu) | (alpha << 24); }
+
+/* Colors follow the active palette (the console's theme file, synced with tg_ui_load_palette);
+ * the signal states keep their own cue colors. */
+#define COL(role)   tg_ui_color(ui, TG_PAL_##role)
+#define C_BAR       with_alpha(COL(CARD), 0xd8u)   /* translucent like DJI's own bar over the picture */
+#define C_BAR_EDGE  COL(LINE)
+#define C_TILE      COL(TILE)
+#define C_TILE_ON   COL(SELECTION)
+#define C_FOCUS     COL(ACCENT)
+#define C_CAPTION   COL(MUTED)
+#define C_VALUE     COL(TEXT)
+#define C_DIM       COL(OFF)
+#define C_PENDING   0xffffb020u
+#define C_GOOD      0xff3ec46du
 
 enum { T_SEARCH, T_BAND, T_CHANNEL, T_FREQ, T_SIGNAL };
 
@@ -268,9 +273,10 @@ static void triangle(tg_ui *ui, int cx, int y, int size, int dir, uint32_t argb)
 
 static void bars(tg_ui *ui, int x, int y, int level, uint32_t on)
 {
+    const int r = tg_ui_corner(ui, 2);
     for (int i = 0; i < 5; i++) {
         int h = 8 + i * 6;
-        tg_ui_rect(ui, x + i * 9, y - h, 6, h, 2, i < level ? on : C_DIM);
+        tg_ui_rect(ui, x + i * 9, y - h, 6, h, r, i < level ? on : C_DIM);
     }
 }
 
@@ -279,9 +285,9 @@ static int tile_x(int i) { return BAR_X + PAD + i * (TILE_W + GAP) + (i >= T_FRE
 static void tile(tg_ui *ui, int i, int focused, const char *caption, const char *value, const char *unit,
                  uint32_t value_color, int arrows, int shift, uint32_t fill)
 {
-    const int x = tile_x(i), y = BAR_Y + PAD;
-    tg_ui_rect(ui, x, y, TILE_W, TILE_H, 18, fill ? fill : focused ? C_TILE_ON : C_TILE);
-    if (focused) tg_ui_outline(ui, x, y, TILE_W, TILE_H, 18, 3, C_FOCUS);
+    const int x = tile_x(i), y = BAR_Y + PAD, r = tg_ui_corner(ui, 18);
+    tg_ui_rect(ui, x, y, TILE_W, TILE_H, r, fill ? fill : focused ? C_TILE_ON : C_TILE);
+    if (focused) tg_ui_outline(ui, x, y, TILE_W, TILE_H, r, 3, C_FOCUS);
     const int cw = tg_ui_text_width(ui, TG_FONT_SMALL, caption);
     tg_ui_text(ui, TG_FONT_SMALL, x + (TILE_W - cw) / 2, y + 14, caption, C_CAPTION);
     const int vw = tg_ui_text_width(ui, TG_FONT_TITLE, value);
@@ -301,10 +307,11 @@ static void draw(tg_ui *ui, const state_t *s, int focus, const char *search_note
 {
     uint32_t *px = tg_ui_pixels(ui);
     for (int y = BAR_Y; y < BAR_Y + BAR_H; y++) memset(px + (size_t)y * TG_UI_W + BAR_X, 0, BAR_W * 4);
-    tg_ui_rect(ui, BAR_X, BAR_Y, BAR_W, BAR_H, 28, C_BAR);
-    tg_ui_outline(ui, BAR_X, BAR_Y, BAR_W, BAR_H, 28, 1, C_BAR_EDGE);
+    const int r = tg_ui_corner(ui, 28);
+    tg_ui_rect(ui, BAR_X, BAR_Y, BAR_W, BAR_H, r, C_BAR);
+    tg_ui_outline(ui, BAR_X, BAR_Y, BAR_W, BAR_H, r, 1, C_BAR_EDGE);
     const int sep = tile_x(T_FREQ) - SEP / 2 - GAP / 2;
-    tg_ui_rect(ui, sep - 1, BAR_Y + PAD + 18, 2, TILE_H - 36, 1, C_BAR_EDGE);
+    tg_ui_rect(ui, sep - 1, BAR_Y + PAD + 18, 2, TILE_H - 36, tg_ui_corner(ui, 1), C_BAR_EDGE);
 
     const int pending = s->band != s->tuned_band || s->channel != s->tuned_channel;
     char band[4], ch[4], fr[8];
@@ -341,6 +348,7 @@ int main(void)
 
     tg_ui *ui = tg_ui_open_popup_at("analog", BAR_X, BAR_Y, BAR_W, BAR_H);
     if (!ui) return 1;
+    tg_ui_load_palette(ui);
     tg_ui_key_sounds(ui);
     tg_ui_key_sound(ui, TG_UI_UP);      /* the push that opened the bar */
     state_t s = { 0 };
@@ -391,6 +399,7 @@ int main(void)
         if (close_after) break;
         if (now - last_key > IDLE_MS) break;
         load_status(&s);
+        tg_ui_load_palette(ui);
         draw(ui, &s, focus, search_note, apply_note);
     }
     tg_ui_close(ui);

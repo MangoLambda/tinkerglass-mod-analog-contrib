@@ -567,11 +567,14 @@ static void *reader(void *arg) {
 int radio_start(int antennas, uint32_t flags) {
     /* IQP_FMT_PH8X2, IQP_FMT_IQ8_MRC4: 2 bytes a sample in frames (and transfers) twice as long: as many samples a frame, so the hook's cost
      * per frame stays spread as thin (raw frames of a quarter of the samples took it to 50 core cycles a sample) */
-    const int cp = TG_CAPS_CP && (flags & IQP_F_CP_OFFLOAD) && (flags & IQP_F_FOUR) && antennas == RADIO_ALL;
-    const int four = !cp && (flags & IQP_F_FOUR) && antennas == RADIO_ALL, raw = four || ((flags & IQP_F_COMBINE) && antennas == RADIO_ALL);
+    const int cp_fm = TG_TUNE_LAYOUT == 2 && (flags & IQP_F_CP_FM) && antennas == RADIO_ALL;
+    const int cp = TG_CAPS_CP && !cp_fm && (flags & IQP_F_CP_OFFLOAD) && (flags & IQP_F_FOUR) && antennas == RADIO_ALL;
+    const int four = !cp && !cp_fm && (flags & IQP_F_FOUR) && antennas == RADIO_ALL;
+    const int raw = four || (!cp_fm && (flags & IQP_F_COMBINE) && antennas == RADIO_ALL);
     const unsigned hdr = (unsigned)sizeof(struct iqp_frame_hdr);
-    R.urb = four ? RADIO_FRAME_MAX : raw || cp ? RADIO_FRAME_2 : RADIO_FRAME;
+    R.urb = cp_fm ? RADIO_FRAME : four ? RADIO_FRAME_MAX : raw || cp ? RADIO_FRAME_2 : RADIO_FRAME;
     R.first = (req_t){ MAGIC, CMD_IQ_STREAM_PACKED, { CHUNK, (uint32_t)antennas,
+        cp_fm ? RADIO_FRAME - hdr :
         four ? (RADIO_FRAME_MAX - 1024u - hdr) / 8u : cp ? (RADIO_FRAME_2 - hdr - IQP_IQ8_MRC4_PRELUDE) / 2u :
         raw ? (RADIO_FRAME_2 - hdr - IQP_PH8X2_PRELUDE) / 2u : RADIO_FRAME - hdr, flags | IQP_F_KEEP } };
     __atomic_store_n(&R.stop, 0, __ATOMIC_RELEASE); R.wr = R.rd = 0; R.carry = 0;

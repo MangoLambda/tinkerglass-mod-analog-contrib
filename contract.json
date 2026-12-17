@@ -164,8 +164,8 @@
     "meters": { "zv902": 1, "zv300": 0 }
   },
   "caps": {
-    "$comment": "Hardware features the port has for a platform: 1 = yes, 0 = not yet (compiled out or ignored). zv902 (Goggles 3 fw 01.00.1600) has all of them; zv300 (Goggles N3 fw 01.00.0900): cp = CP offload not ported yet (Goggles 3 CP addresses only), capture/record = DJI's capture loop and recorder hooks are Goggles 3 only, clock = no tested panel PLL on the N3, gfsk = 2.4 GHz agent pins not verified yet.",
-    "cp": { "zv902": 1, "zv300": 0 },
+    "$comment": "Hardware features the port has for a platform: 1 = yes, 0 = not yet (compiled out or ignored). zv902 (Goggles 3 fw 01.00.1600) has all of them; zv300 (Goggles N3 fw 01.00.0900): cp = CP offload (zv300 uses the N3 2-chain FM hook + FM8 stream; offline-tested, not hardware-verified), capture/record = DJI's capture loop and recorder hooks are Goggles 3 only, clock = no tested panel PLL on the N3, gfsk = 2.4 GHz agent pins not verified yet.",
+    "cp": { "zv902": 1, "zv300": 1 },
     "capture": { "zv902": 1, "zv300": 0 },
     "record": { "zv902": 1, "zv300": 0 },
     "clock": { "zv902": 1, "zv300": 0 },

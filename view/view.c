@@ -26,6 +26,7 @@
 #include <unistd.h>
 #include "antenna.h"
 #include "fm_cvbs_demod.h"
+#include "../gen/tg_analog_contract.h"
 #include "settings.h"
 #include "load.h"
 #include "offset.h"
@@ -949,6 +950,7 @@ int main(int argc, char **argv) {
         flags = (set.wide ? RADIO_FLAGS_20 : RADIO_FLAGS)
               | (set.combine == 2 ? IQP_F_FOUR : set.combine ? IQP_F_COMBINE : 0u)
               | (set.combine == 2 && set.cp_offload ? IQP_F_CP_OFFLOAD : 0u)
+              | (TG_TUNE_LAYOUT == 2 && set.combine == 1 && set.cp_offload ? IQP_F_CP_FM : 0u)
               | (fast ? IQP_F_FAST_GAIN : 0u);
     }
     __atomic_store_n(&g_mrc4_dc, (flags & IQP_F_BW(15)) == IQP_F_BW(5) ? 3 : 2, __ATOMIC_RELAXED);

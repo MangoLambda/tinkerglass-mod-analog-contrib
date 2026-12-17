@@ -16,6 +16,11 @@
 #define N3CP_CTRL_MAGIC  0x31485043u  /* "CPH1" */
 #define N3CP_READY_MAGIC 0x59445243u  /* "CRDY" */
 #define N3CP_MAX_SEG     40u
+#define N3CP_OP_DEMOD_15M 2u
+#define N3CP_FLG_DUAL_MRC (1u << 0)
+#define N3CP_FLG_DUP2     (1u << 1)
+#define N3CP_FLG_CLICK_BLANK (1u << 4)
+#define N3CP_FLG_SEED_DC  (1u << 6)
 
 typedef struct {
     volatile uint32_t cp_ready, cp_heartbeat, cp_cpuid, cp_ccr, cp_cacr, cp_cpacr, cp_systick_load;

@@ -78,6 +78,11 @@
     "mpu_srd": { "zv902": 135, "zv300": 131 },
     "mpu_rasr": { "zv902": 319522601, "zv300": 319521577 }
   },
+  "rxdfe": {
+    "$comment": "The four receiver chains' counters: ticks at ticks_base + 0x1000*i (1 kHz; on zv300 only chains 2 and 3 tick) and the power meter at power_base + 0x1000*i. zv300 power register is not known (analog-n3 reads CP mean/peak instead) and is never read while ants.meters is 0.",
+    "ticks_base": { "zv902": 1375998136, "zv300": 1375998136 },
+    "power_base": { "zv902": 1375998008, "zv300": 0 }
+  },
   "ants": {
     "$comment": "The receiver chains: mask = dump engine antenna bits that exist (zv902 all four; zv300 RXDFE2+3 only = 0x0c, from analog-n3), count, all = settings combine value for the most antennas (zv902 2 = all four combined, zv300 1 = two combined), default = combine default, meters = 1 when the hook can pick the best antenna from RXDFE tick/power counters (zv300 addresses not verified yet: 0, best one uses the lowest receiver of the mask).",
     "mask": { "zv902": 15, "zv300": 12 },

@@ -80,8 +80,8 @@ static const uint32_t tune_stock[5] = TG_TUNE_STOCK;
 static inline uint32_t tune_cur_nf(void) { return (REG32(TUNE_CUR_NF) >> TUNE_CUR_NF_SHIFT) & 0xffffu; }
 /* The four receivers: a counter of milliseconds while a window is open (of all four, also those whose radio chip is off),
  * the mean of I^2 + Q^2 over the last one */
-#define RXDFE_TICKS(i)       (0x520410b8u + 0x1000u * (i))
-#define RXDFE_POWER(i)       (0x52041038u + 0x1000u * (i))
+#define RXDFE_TICKS(i)       (TG_RXDFE_TICKS_BASE + 0x1000u * (i))
+#define RXDFE_POWER(i)       (TG_RXDFE_POWER_BASE + 0x1000u * (i))
 /* The O4 search's hold word and receiver-count code words (Goggles 3 only; contract.json "search"). Two branches of
  * L1C's O4 search: its listening and candidate-found states. HOLD sends both to the search's own "keep listening"
  * exit, so it never stops the receiver. The search uses four antennas, but at 20 MHz two: one call computes that

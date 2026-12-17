@@ -65,27 +65,34 @@ typedef int      (*dev_write_fn)(void *dev, uint32_t off, const void *buf, uint3
 #define CMD_RESTORE_DIGITAL  14u
 #define READ_MAX             0x00100000u
 
-/* The O4 search's channels: bandwidth code << 16 | channel, twice for each of two */
-#define G3_SCAN_SLOT0_A      0x71286ab0u
-#define G3_SCAN_SLOT1_A      0x71286ab8u
-#define G3_SCAN_SLOT1_BW     0x71286abcu
-#define G3_SCAN_SLOT0_B      0x71286ac4u
-#define G3_SCAN_SLOT1_B      0x71286ac8u
+/* The O4 search's channels and what is tuned, per platform in contract.json ("tune"). Layout 1
+ * (Goggles 3): five words, channel in the low 16 bits of cur_nf. Layout 2 (Goggles N3): the scan
+ * word and two slot words, channel in the high 16 bits of cur_nf (from analog-n3). */
+#define TUNE_LAYOUT          TG_TUNE_LAYOUT
+#define TUNE_CUR_NF          TG_TUNE_CUR_NF
+#define TUNE_CUR_NF_SHIFT    TG_TUNE_CUR_NF_SHIFT
+#define TUNE_SCAN_BW         TG_TUNE_SCAN_BW
+#define TUNE_SLOT_A          TG_TUNE_SLOT_A
+#define TUNE_SLOT_BW         TG_TUNE_SLOT_BW
+#define TUNE_SLOT_B          TG_TUNE_SLOT_B
+#define TUNE_SLOT_B_BW       TG_TUNE_SLOT_B_BW
+static const uint32_t tune_stock[5] = TG_TUNE_STOCK;
+static inline uint32_t tune_cur_nf(void) { return (REG32(TUNE_CUR_NF) >> TUNE_CUR_NF_SHIFT) & 0xffffu; }
 /* The four receivers: a counter of milliseconds while a window is open (of all four, also those whose radio chip is off),
  * the mean of I^2 + Q^2 over the last one */
 #define RXDFE_TICKS(i)       (0x520410b8u + 0x1000u * (i))
 #define RXDFE_POWER(i)       (0x52041038u + 0x1000u * (i))
-#define L1C_RF_CUR_NF        0x71248f7cu  /* the same for what is tuned */
-/* Two branches of L1C's O4 search: its listening and candidate-found states. HOLD sends both
- * to the search's own "keep listening" exit, so it never stops the receiver. */
-/* The search uses four antennas, but at 20 MHz two. One call computes that for the receivers: instead, the number as
- * configured. (The same for the search's O4 detector, which nobody needs here, restarts the radio.) */
-#define L1C_RX_COUNT         0x7302f8a8u
-#define L1C_RX_COUNT_STOCK   0xfe1ff7fbu  /* bl limit */
-#define L1C_RX_COUNT_ALL     0xbf004608u  /* mov r0, r1; nop */
-#define L1C_SEARCH_BR        0x7302a690u
-#define L1C_SEARCH_STOCK     0xe027e146u
-#define L1C_SEARCH_HOLD      0xe11ae11bu
+/* The O4 search's hold word and receiver-count code words (Goggles 3 only; contract.json "search"). Two branches of
+ * L1C's O4 search: its listening and candidate-found states. HOLD sends both to the search's own "keep listening"
+ * exit, so it never stops the receiver. The search uses four antennas, but at 20 MHz two: one call computes that
+ * for the receivers, so instead the number as configured (the same for O4's detector, which restarts the radio). */
+#define SEARCH_HOLD_ON       TG_SEARCH_HOLD
+#define SEARCH_BR            TG_SEARCH_BR
+#define SEARCH_STOCK_W       TG_SEARCH_STOCK
+#define SEARCH_HOLD_W        TG_SEARCH_HOLD_WORD
+#define RX_COUNT             TG_SEARCH_RX_COUNT
+#define RX_COUNT_STOCK       TG_SEARCH_RX_COUNT_STOCK
+#define RX_COUNT_ALL         TG_SEARCH_RX_COUNT_ALL
 
 struct __attribute__((packed)) odji_req {
     uint32_t magic;
@@ -161,11 +168,12 @@ static int is_valid_nf(uint32_t nf)
     return 0;
 }
 
+#if SEARCH_HOLD_ON
 /* Let the stock search run again: it is what carries out a tune or a bw change */
 static void search_release(void)
 {
-    if (REG32(L1C_SEARCH_BR) == L1C_SEARCH_HOLD) {
-        REG32(L1C_SEARCH_BR) = L1C_SEARCH_STOCK;
+    if (REG32(SEARCH_BR) == SEARCH_HOLD_W) {
+        REG32(SEARCH_BR) = SEARCH_STOCK_W;
         __asm__ volatile("dsb sy\n\t" ::: "memory");
     }
 }
@@ -180,9 +188,16 @@ static int code_swap(uint32_t addr, uint32_t from, uint32_t to)
     __asm__ volatile("dsb sy\n\t" ::: "memory");
     return 1;
 }
+#else
+/* Goggles N3: the search is held with the zero-seize stub instead (analog-n3), not with these words */
+static void search_release(void) {}
+COLD static void search_hold(uint32_t wait_ms) { (void)wait_ms; }
+#endif
 
 static uint32_t g_rx_on;        /* the receivers that were on in the last millisecond, a bit each */
+#if SEARCH_HOLD_ON
 static uint32_t g_rx_asked;     /* requests since the search was let go */
+#endif
 
 /* The number of receivers, the bandwidth and the antennas' path modes are taken when the radio prepares a window, and the
  * next one is already prepared while one is open. Held too early, a window from before a change stays for the whole stream:
@@ -191,6 +206,7 @@ static uint32_t g_rx_asked;     /* requests since the search was let go */
  * 2026-12-12 on fresh starts at 20 MHz: after none 0 of 3 right, after one 2 of 4, after two 8 of 8. */
 #define WIN_PREPARED 2u
 static uint32_t g_win_old;      /* windows that have to close before one can be held */
+#if SEARCH_HOLD_ON
 /* ms the counter has run, or stood still. Kept from one wait to the next: a pause across both counts once */
 static struct { uint32_t was, on, still; } g_win;
 COLD static void win_watch(void)
@@ -200,70 +216,104 @@ COLD static void win_watch(void)
     else { g_win.on = 0u; if (++g_win.still == 3u && g_win_old) g_win_old--; }
     g_win.was = t;
 }
+#endif
 
+#if SEARCH_HOLD_ON
 COLD static void search_hold(uint32_t wait_ms)
 {
-    if (REG32(L1C_SEARCH_BR) != L1C_SEARCH_STOCK) return;
+    if (REG32(SEARCH_BR) != SEARCH_STOCK_W) return;
     /* with four receivers at 20 MHz: in a window that has all of them on. While streaming there is no time to wait: the
      * stream looks at them every millisecond, and asks again with its next request. But not for ever: held with
      * two is better than the search's pauses. With old windows left, later: some 0.6 s, they have closed by then. */
-    const uint32_t all = REG32(L1C_RX_COUNT) == L1C_RX_COUNT_ALL;
+    const uint32_t all = REG32(RX_COUNT) == RX_COUNT_ALL;
     uint32_t ms = 0u;
     if (wait_ms == 0u) {
         if (++g_rx_asked > (g_win_old ? 40u : 8u)) { g_win_old = 0u; g_win.on = 3u; }
         else g_win.on = g_rx_on == 0x0fu ? 3u : 0u;
     }
-    while (((REG32(L1C_RF_CUR_NF) ^ REG32(G3_SCAN_SLOT0_A)) & 0x00ffffffu) != 0u || g_win_old || (all && g_win.on < 3u)) {
+    while (((REG32(TUNE_CUR_NF) ^ REG32(TUNE_SCAN_BW)) & 0x00ffffffu) != 0u || g_win_old || (all && g_win.on < 3u)) {
         if (ms++ >= wait_ms) return;
         VTASK_DELAY(1);
         win_watch();
     }
     if (ms > 3u) VTASK_DELAY(35);   /* as in tune_5g_sync */
-    REG32(L1C_SEARCH_BR) = L1C_SEARCH_HOLD;
+    REG32(SEARCH_BR) = SEARCH_HOLD_W;
     g_rx_asked = 0u;
     __asm__ volatile("dsb sy\n\t" ::: "memory");
 }
+#endif
+
+COLD static void pk_cal_align(void);
+#if TUNE_LAYOUT == 2
+COLD static void cal_dc_words(int enable);
+#endif
 
 COLD static uint32_t set_bw_code(uint32_t bw)
 {
     search_release();
-    uint32_t w_ab0 = (REG32(G3_SCAN_SLOT0_A) & 0x0000ffffu) | (bw << 16);
-    uint32_t w_ac4 = (REG32(G3_SCAN_SLOT0_B) & 0x0000ffffu) | (bw << 16);
-    uint32_t w_ac8 = (REG32(G3_SCAN_SLOT1_B) & 0x0000ffffu) | (bw << 16);
-    REG32(G3_SCAN_SLOT0_A)  = w_ab0;
-    REG32(G3_SCAN_SLOT1_BW) = bw;
-    REG32(G3_SCAN_SLOT0_B)  = w_ac4;
-    REG32(G3_SCAN_SLOT1_B)  = w_ac8;
+#if TUNE_LAYOUT == 2
+    /* Goggles N3: the bandwidth is the high 16 bits of the scan word (analog-n3; the tune runs at 15.36 MSPS
+     * for 4 and 5 alike) */
+    const uint32_t cur = REG32(TUNE_SCAN_BW);
+    REG32(TUNE_SCAN_BW) = (cur & 0x0000ffffu) | (bw << 16);
     __asm__ volatile("dsb sy\n\t" ::: "memory");
-    return REG32(G3_SCAN_SLOT0_A);
+    return REG32(TUNE_SCAN_BW);
+#else
+    uint32_t w_ab0 = (REG32(TUNE_SCAN_BW) & 0x0000ffffu) | (bw << 16);
+    uint32_t w_ac4 = (REG32(TUNE_SLOT_B) & 0x0000ffffu) | (bw << 16);
+    uint32_t w_ac8 = (REG32(TUNE_SLOT_B_BW) & 0x0000ffffu) | (bw << 16);
+    REG32(TUNE_SCAN_BW)   = w_ab0;
+    REG32(TUNE_SLOT_BW)   = bw;
+    REG32(TUNE_SLOT_B)    = w_ac4;
+    REG32(TUNE_SLOT_B_BW) = w_ac8;
+    __asm__ volatile("dsb sy\n\t" ::: "memory");
+    return REG32(TUNE_SCAN_BW);
+#endif
 }
 
 COLD static void restore_digital_stock(void)
 {
     search_release();
-    REG32(G3_SCAN_SLOT0_A)  = 0x00040a00u;
-    REG32(G3_SCAN_SLOT1_A)  = 0x08560001u;
-    REG32(G3_SCAN_SLOT1_BW) = 0x00000005u;
-    REG32(G3_SCAN_SLOT0_B)  = 0x00040a00u;
-    REG32(G3_SCAN_SLOT1_B)  = 0x00050856u;
+#if TUNE_LAYOUT == 2
+    cal_dc_words(0);        /* stock RXDFE DC words before handing back to DJI O4 */
+    const uint32_t cur = REG32(TUNE_SCAN_BW);
+    REG32(TUNE_SCAN_BW) = (cur & 0x0000ffffu) | (5u << 16);
+    REG32(TUNE_SLOT_A)  = tune_stock[1];
+    REG32(TUNE_SLOT_BW) = tune_stock[2];
+#else
+    REG32(TUNE_SCAN_BW)   = tune_stock[0];
+    REG32(TUNE_SLOT_A)    = tune_stock[1];
+    REG32(TUNE_SLOT_BW)   = tune_stock[2];
+    REG32(TUNE_SLOT_B)    = tune_stock[3];
+    REG32(TUNE_SLOT_B_BW) = tune_stock[4];
+#endif
     __asm__ volatile("dsb sy\n\t" ::: "memory");
 }
 
 COLD static uint32_t tune_5g_sync(uint32_t nf, uint32_t *out_ms)
 {
     search_release();
-    uint32_t bw0 = REG32(G3_SCAN_SLOT0_A) & 0xffff0000u;
-    uint32_t bw1 = REG32(G3_SCAN_SLOT1_B) & 0xffff0000u;
-    uint32_t flg = REG32(G3_SCAN_SLOT1_A) & 0x0000ffffu;
-    REG32(G3_SCAN_SLOT0_A) = bw0 | nf;
-    REG32(G3_SCAN_SLOT1_A) = flg | (nf << 16);
-    REG32(G3_SCAN_SLOT0_B) = bw0 | nf;
-    REG32(G3_SCAN_SLOT1_B) = bw1 | nf;
+#if TUNE_LAYOUT == 2
+    pk_cal_align();         /* align 5.8 GHz path modes to 2 and switch to slow-only DC (analog-n3) */
+    cal_dc_words(1);
+    uint32_t w0 = (REG32(TUNE_SLOT_A) & 0x0000ffffu) | (nf << 16);
+    uint32_t w1 = (REG32(TUNE_SLOT_BW) & 0xffff0000u) | nf;
+    REG32(TUNE_SLOT_A)  = w0;
+    REG32(TUNE_SLOT_BW) = w1;
+#else
+    uint32_t bw0 = REG32(TUNE_SCAN_BW) & 0xffff0000u;
+    uint32_t bw1 = REG32(TUNE_SLOT_B_BW) & 0xffff0000u;
+    uint32_t flg = REG32(TUNE_SLOT_A) & 0x0000ffffu;
+    REG32(TUNE_SCAN_BW) = bw0 | nf;
+    REG32(TUNE_SLOT_A)  = flg | (nf << 16);
+    REG32(TUNE_SLOT_B)  = bw0 | nf;
+    REG32(TUNE_SLOT_B_BW) = bw1 | nf;
+#endif
     __asm__ volatile("dsb sy\n\t" ::: "memory");
     uint32_t cur = 0u;
     uint32_t ms = 0u;
     for (; ms < 800u; ms++) {
-        cur = REG32(L1C_RF_CUR_NF) & 0xffffu;
+        cur = tune_cur_nf();
         if (cur == nf) break;
         VTASK_DELAY(1);
     }
@@ -358,7 +408,7 @@ static struct {
 #define PK_DWELL 40u        /* ms a combined pair stays */
 /* An antenna's entry in L1C's calibration table, group 2: byte 2 its path mode (2 or 3), the start-up calibration's result
  * (read only; the gain session's static analysis and 10 radio starts, 2026-12-09) */
-#define L1C_CAL_MODE(a) (0x7120eb50u + 2u * 0x70u + (a) * 0x1cu)
+#define L1C_CAL_MODE(a) (TG_CAL_MODE_G2 + (a) * 0x1cu)
 
 static uint32_t pk_antenna_best(void)
 {
@@ -418,7 +468,21 @@ static void pk_antenna_scale(uint32_t peak)
  * antenna is moved to mode 2 with its filter one tap later: the same delay. Into the result copy too, which the firmware
  * copies into the table again; a radio start brings the calibration back. Forced mode 2 on antenna 1 gave clean pairs
  * at once (2026-12-09). */
-#define L1C_CAL_RESULT(a) (0x73194b30u + (a) * 0x24u)  /* group 2, + 0x90 receive mode, + 0x94.. taps, + 0xb0 valid */
+#define L1C_CAL_RESULT(a) (TG_CAL_RESULT_G2 + (a) * 0x24u)  /* group 2, + 0x90 receive mode, + 0x94.. taps, + 0xb0 valid */
+#if TG_CAL_LAYOUT == 2
+/* Goggles N3: the RXDFE DC-control words (L1C groups 1..3, +0x14) in SHARERAM (analog-n3, live-verified).
+ * enable: slow tracking only (clear the quick 1 ms jump); disable: stock quick+slow. */
+COLD static void cal_dc_words(int enable)
+{
+    static const uint32_t dc[] = TG_CAL_DC_WORDS;
+    for (uint32_t k = 0; k < TG_CAL_DC_WORDS_COUNT; k++) {
+        const uint32_t v = REG32(dc[k]);
+        if ((v & ~(TG_CAL_DC_STOCK | 1u)) != 0u) continue;   /* sanity check: must look like a stock DC word */
+        REG32(dc[k]) = enable ? ((v & ~TG_CAL_DC_QUICK) | TG_CAL_DC_TRACK) : (v | TG_CAL_DC_STOCK);
+    }
+    __asm__ volatile("dsb sy\n\t" ::: "memory");
+}
+#endif
 COLD static void pk_cal_align(void)
 {
     for (uint32_t i = 0; i < ANTENNAS; i++) {
@@ -641,7 +705,11 @@ static void hb_switch(uint32_t side, uint32_t on)
 /* A new stream: on the fold-outs, as the radio's own windows are. While the search runs the L1 core writes that word */
 COLD static void hb_reset(void)
 {
-    const uint32_t held = REG32(L1C_SEARCH_BR) == L1C_SEARCH_HOLD;
+#if SEARCH_HOLD_ON
+    const uint32_t held = REG32(SEARCH_BR) == SEARCH_HOLD_W;
+#else
+    const uint32_t held = 0u;
+#endif
     for (uint32_t s = 0; s < HB_SIDES; s++) {
         if (held) hb_switch(s, 0u);
         g_hb.h.avg[s] = 0; g_hb.h.n[s] = 0u; g_hb.h.on[s] = 0u;
@@ -950,7 +1018,13 @@ COLD static void hb_sum(hb_sum_t *s, uint32_t end, uint32_t step, int ref)
 COLD static void hb_arm(uint32_t base, uint32_t wr_pos, uint32_t now, uint32_t ms)
 {
     /* While the search runs the L1 core moves the switches itself, and after a pause not read yet `wr_pos` is short of it */
-    if (g_hb.len16 == HB_NONE || REG32(L1C_SEARCH_BR) != L1C_SEARCH_HOLD) return;
+    if (g_hb.len16 == HB_NONE) return;
+#if !SEARCH_HOLD_ON
+    (void)base; (void)wr_pos; (void)now; (void)ms;
+    return;
+#else
+    if (REG32(SEARCH_BR) != SEARCH_HOLD_W) return;
+#endif
     if (g_hb.len16 == HB_HOME) {
         for (uint32_t s = 0; s < HB_SIDES; s++) {
             if (hb_pin(s)) { hb_switch(s, 0u); g_hb.m.fresh_from = wr_pos - HB_SLACK; g_hb.m.fresh = 1u; }
@@ -975,7 +1049,12 @@ COLD static void hb_take(uint32_t t0)
 {
     g_hb.armed = 0u;
     /* the task was elsewhere, or a tune let the search go: this field goes by */
-    if (t0 - g_hb.due > g_hb.room || REG32(L1C_SEARCH_BR) != L1C_SEARCH_HOLD) return;
+#if !SEARCH_HOLD_ON
+    (void)t0;
+    return;
+#else
+    if (t0 - g_hb.due > g_hb.room || REG32(SEARCH_BR) != SEARCH_HOLD_W) return;
+#endif
     const uint32_t side = g_hb.side ^= 1u, step = 4u * g_pk_stride;
     for (uint32_t s = 0; s < HB_SIDES; s++) hb_found(&g_hb.h, (int)s, hb_pin(s));
     const uint32_t on = g_hb.h.on[side], pos = g_hb.due_pos + ((t0 - g_hb.due) / g_hb.cps16 << 4);
@@ -1131,12 +1210,16 @@ COLD static void pk_start(uint32_t base, uint32_t ant_mask, uint32_t flags)
     const uint32_t bw = (flags >> 8) & 15u;
     pk_ring_stop(base);
     if (bw == 4u || bw == 5u) {
-        if (REG32(G3_SCAN_SLOT0_A) >> 16 != bw) g_win_old = WIN_PREPARED;
+#if SEARCH_HOLD_ON
+        if (REG32(TUNE_SCAN_BW) >> 16 != bw) g_win_old = WIN_PREPARED;
         (void)set_bw_code(bw);
-        if (bw == 5u ? code_swap(L1C_RX_COUNT, L1C_RX_COUNT_STOCK, L1C_RX_COUNT_ALL)
-                     : code_swap(L1C_RX_COUNT, L1C_RX_COUNT_ALL, L1C_RX_COUNT_STOCK)) g_win_old = WIN_PREPARED;
+        if (bw == 5u ? code_swap(RX_COUNT, RX_COUNT_STOCK, RX_COUNT_ALL)
+                     : code_swap(RX_COUNT, RX_COUNT_ALL, RX_COUNT_STOCK)) g_win_old = WIN_PREPARED;
         g_win.on = g_win.still = 0u;
         for (uint32_t i = 0; i < (bw == 5u ? 60u : 20u); i++) { VTASK_DELAY(1); win_watch(); }
+#else
+        (void)set_bw_code(bw);
+#endif
     }
     if (flags & IQP_F_HOLD) search_hold(600u);
     hb_reset();                 /* the search may have left them on the headband */
@@ -1213,7 +1296,11 @@ COLD static void rf_gain_set(void)
 /* At each request: is the window one this can work in, and still the one it began with? */
 COLD static void fg_look(void)
 {
-    uint32_t w[4], same = 1u, ok = REG32(L1C_SEARCH_BR) == L1C_SEARCH_HOLD;
+#if !SEARCH_HOLD_ON
+    g_fg.on = 0u;       /* Goggles N3: no held search to write the radio's gain buses in (T6: RFIC LUT) */
+    return;
+#else
+    uint32_t w[4], same = 1u, ok = REG32(SEARCH_BR) == SEARCH_HOLD_W;
     for (uint32_t i = 0; i < 4u; i++) {
         w[i] = REG32(L1C_GAIN_WORD(i));
         same &= w[i] == g_fg.word[i];
@@ -1241,6 +1328,7 @@ COLD static void fg_look(void)
     g_fg.left = (int32_t)PK_RING_LEN;   /* whatever is in the ring already */
     g_fg.on = 1u;
     rf_gain_set();      /* a stream before this one may have left the window at another gain than the words say */
+#endif
 }
 
 /* 16-bit samples: what pk_peak8 counts on its way. Only for a frame that is too loud */
@@ -1805,7 +1893,11 @@ static void raw_test(void *dev, uint32_t windows, uint32_t ant_mask, uint32_t fl
     pk_ring_stop(base);
     st.magic = RAW_STATS; st.windows = seq; st.ticks = XTASK_GET_TICK() - t0; st.cpt = g_pk_gw.cpt;
     st.ring_lo = (uint32_t)ring; st.ring_hi = (uint32_t)(ring >> 32);
-    st.slot0 = REG32(G3_SCAN_SLOT0_A); st.slot1b = REG32(G3_SCAN_SLOT1_B); st.cur_nf = REG32(L1C_RF_CUR_NF);
+#if TUNE_LAYOUT == 2
+    st.slot0 = REG32(TUNE_SLOT_A); st.slot1b = REG32(TUNE_SLOT_BW); st.cur_nf = REG32(TUNE_CUR_NF);
+#else
+    st.slot0 = REG32(TUNE_SCAN_BW); st.slot1b = REG32(TUNE_SLOT_B_BW); st.cur_nf = REG32(TUNE_CUR_NF);
+#endif
     st.rx_ticks2 = REG32(RXDFE_TICKS(2)) - tk2; st.rx_ticks3 = REG32(RXDFE_TICKS(3)) - tk3;
     st.usb_lo = (uint32_t)usb; st.usb_hi = (uint32_t)(usb >> 32); st.win = win; st.len = len; st.ccr = REG32(SCB_CCR);
     if (!st.fails) usb_send_all(dev, (const uint8_t *)&st, sizeof st);
@@ -1934,7 +2026,7 @@ COLD static void odji_sdr_task(void *arg)
 #endif
         case CMD_RESTORE_DIGITAL: {
             restore_digital_stock();
-            uint32_t ok = REG32(G3_SCAN_SLOT0_A);
+            uint32_t ok = REG32(TUNE_SCAN_BW);
             send_rsp(opened, CMD_RESTORE_DIGITAL, 0u, &ok, 4u);
             break;
         }

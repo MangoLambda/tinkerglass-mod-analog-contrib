@@ -2,6 +2,7 @@
 #include "radio.h"
 #include "headband.h"
 #include "tg_contract.h"
+#include "../gen/tg_analog_contract.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -159,6 +160,25 @@ int radio_hooked(void) {
     return ok;
 }
 
+#if TG_TUNE_LAYOUT == 2
+/* Goggles N3: the hook writes the two tune slot words itself (CMD_TUNE); parking asks it to tune away */
+int radio_park(int wait_ms, const volatile int *stop) {
+    const uint64_t end = now_us() + (uint64_t)wait_ms * 1000u;
+    while (!(stop && *stop) && now_us() < end) {
+        R.hasty = 1;
+        const int ok = attach(1) == 0;
+        R.hasty = 0;
+        if (!ok) { usleep(5000); continue; }
+        uint32_t st = 1;
+        const int r = command(CMD_TUNE, PARK, &st);
+        close(R.fd);
+        R.fd = -1;
+        if (r == 0 && st == 0) return 0;
+        usleep(100000);
+    }
+    return -1;
+}
+#else
 /* The firmware fills in its search's channels about 0.3 s after the hook answers, passing through other values, and
  * starts to listen within 20 ms. An aircraft that is switched on is found in the first second; once linked, the
  * radio no longer follows these words. So they are changed the moment they are there. */
@@ -187,12 +207,17 @@ int radio_park(int wait_ms, const volatile int *stop) {
     }
     return there ? 0 : -1;
 }
+#endif
 
 int radio_ready(void) {
     R.hasty = 1;
     const int ok = attach(1) == 0;
     R.hasty = 0;
+#if TG_TUNE_LAYOUT == 2
+    const int ready = ok;       /* N3: the gain tables are not ported yet; the hook answering is enough */
+#else
     const int ready = ok && gain_known();
+#endif
     if (ok) close(R.fd);
     R.fd = -1;
     return ready;
@@ -219,8 +244,12 @@ int radio_open(void) {
     R.urb = RADIO_FRAME;
     R.ring = malloc(RING * sizeof *R.ring);
     R.gain_ok = gain_known();
+#if TG_TUNE_LAYOUT == 2
+    if (!R.gain_ok) fprintf(stderr, "radio: N3 gain tables not ported yet, the gain stays automatic\n");
+#else
     if (!R.gain_ok) fprintf(stderr, "radio: unknown firmware, the gain stays automatic\n");
-    else R.gain_want = 0;
+#endif
+    if (R.gain_ok) R.gain_want = 0;
     if (R.buf && R.ring) return 0;
     release();
     return -1;
@@ -399,6 +428,9 @@ static void gain_msg(gain_msg_t *m, int db) {
 /* Is this the firmware the addresses are for? The gains themselves may be ours, from a run that
  * was killed. */
 static int gain_known(void) {
+#if TG_TUNE_LAYOUT == 2
+    return 0;           /* N3 RFIC gain (LUT at 0x73002e34) is T6, not ported yet */
+#else
     uint32_t v;
     for (unsigned i = 0; i < GAIN_TABLES; i++) {
         if (read_word(GAIN[i].addr, &v) < 0 || (v & 0xffffu) != (GAIN[i].a & 0xffffu)) return 0;
@@ -407,6 +439,7 @@ static int gain_known(void) {
     for (unsigned i = 0; i < DC_WORDS; i++)
         if (read_word(DC[i], &v) < 0 || (v & ~(DC_STOCK | 1u))) return 0;
     return 1;
+#endif
 }
 
 static int gain_set_idle(int db) {

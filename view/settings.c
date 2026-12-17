@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "settings.h"
+#include "../gen/tg_analog_contract.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -24,7 +25,7 @@ static const char *const HUD_VPOS[] = { "Bottom", "Middle", "Top", NULL };
 static const char *const HUD_SIZE[] = { "Small", "Medium", "Large", "Extra large", NULL };
 
 void settings_read(const char *path, analog_settings_t *s) {
-    s->wide = 1;
+    s->wide = TG_TUNE_WIDE_DEFAULT;
     s->combine = 2;
     s->shape = PIC_SHAPE_43;
     s->click_filter = 2;
@@ -45,7 +46,13 @@ void settings_read(const char *path, analog_settings_t *s) {
         char *v = strchr(line, '=');
         if (!v) continue;
         *v++ = 0;
-        if (!strcmp(line, "bandwidth")) s->wide = !strncmp(v, "20", 2) ? 1 : !strncmp(v, "10", 2) ? 0 : s->wide;
+        if (!strcmp(line, "bandwidth")) {
+#if TG_TUNE_WIDE_DEFAULT
+            s->wide = !strncmp(v, "20", 2) ? 1 : !strncmp(v, "10", 2) ? 0 : s->wide;
+#else
+            s->wide = 0;        /* Goggles N3: only the 15.36 MSPS tune is known to work */
+#endif
+        }
         if (!strcmp(line, "antennas"))
             s->combine = !strncmp(v, "All", 3) ? 2 : !strncmp(v, "Two", 3) ? 1 : !strncmp(v, "Best", 4) ? 0 : s->combine;
         if (!strcmp(line, "picture_shape")) s->shape = !strcmp(v, "16:9") ? PIC_SHAPE_169 : !strcmp(v, "Native 2x") ? PIC_SHAPE_2X : !strcmp(v, "4:3") ? PIC_SHAPE_43 : s->shape;

@@ -38,7 +38,7 @@
     "dev_write": { "zv902": 58405, "zv300": 58849 }
   },
   "tune": {
-    "$comment": "The L1C scan/tune words and where it reports what is tuned, per platform. layout 1 (zv902 Goggles 3): scan_bw/slot_a/slot_bw/slot_b/slot_b_bw are G3 SCAN_SLOT0_A, SLOT1_A, SLOT1_BW, SLOT0_B, SLOT1_B; cur_nf_shift 0 (channel in the low 16 bits of cur_nf); stock restored for digital O4. layout 2 (zv300 Goggles N3, values and layout from analog-n3, live on fw 01.00.0900): scan_bw = L1C_SCAN_BW (bandwidth in the high 16 bits), slot_a = SCAN_SLOT0, slot_bw = SCAN_SLOT1; tune writes two words ((slot_a & 0xffff) | nf<<16, (slot_bw & 0xffff0000) | nf); cur_nf_shift 16 (channel in the high 16 bits); restore sets the bandwidth to 5 and stock[1], stock[2]. slot_b and slot_b_bw are unused on zv300.",
+    "$comment": "The L1C scan/tune words and where it reports what is tuned, per platform. layout 1 (zv902 Goggles 3): scan_bw/slot_a/slot_bw/slot_b/slot_b_bw are G3 SCAN_SLOT0_A, SLOT1_A, SLOT1_BW, SLOT0_B, SLOT1_B; cur_nf_shift 0 (channel in the low 16 bits of cur_nf); stock restored for digital O4. layout 2 (zv300 Goggles N3, values and layout from analog-n3, live on fw 01.00.0900): scan_bw = L1C_SCAN_BW (bandwidth in the high 16 bits), slot_a = SCAN_SLOT0, slot_bw = SCAN_SLOT1; tune writes two words ((slot_a & 0xffff) | nf<<16, (slot_bw & 0xffff0000) | nf); cur_nf_shift 16 (channel in the high 16 bits); restore sets the bandwidth to 5 and stock[1], stock[2]. slot_b and slot_b_bw are unused on zv300. wide_default: 20 MHz (1) on zv902; 10 MHz (0) on zv300, where analog-n3 found only the 15.36 MSPS tune working (bw code 5 still runs 15.36 MSPS).",
     "layout": { "zv902": 1, "zv300": 2 },
     "cur_nf": { "zv902": 1898221436, "zv300": 1898155436 },
     "scan_bw": { "zv902": 1898474160, "zv300": 1898263324 },
@@ -47,6 +47,7 @@
     "slot_b": { "zv902": 1898474180, "zv300": 0 },
     "slot_b_bw": { "zv902": 1898474184, "zv300": 0 },
     "cur_nf_shift": { "zv902": 0, "zv300": 16 },
+    "wide_default": { "zv902": 1, "zv300": 0 },
     "stock": { "zv902": [264704, 139853825, 5, 264704, 329814], "zv300": [0, 167772672, 67670, 0, 0] }
   },
   "search": {

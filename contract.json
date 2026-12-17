@@ -1,5 +1,42 @@
 {
   "$comment": "The analog mod's own values; docs/mods.md \"A mod's own contract\".",
+  "radio": {
+    "$comment": "The radio's receive hook and the boot loader tables view/load.c writes before it starts (view/load.c, hook/hook.c). Addresses are the boot loader's view of the radio's memory. Every band entry is checked against its stock word before writing; a stock word of 0 means not verified on that platform and is not checked (zv300: only 0x71047e3c = 0x0a8009eb was checked live by analog-n3). Symbols are the application firmware's Thumb-2 functions (bit 0 set); 0x6110bcc9/ca..d1 are the boot loader's jump table by partition (mb address 0x06 = start the firmware). zv902 = Goggles 3 fw 01.00.1600; zv300 = Goggles N3 fw 01.00.0900 (values from analog-n3).",
+    "hook_at": 331776,
+    "hook_max": 24576,
+    "hook_min": 1024,
+    "download": 1628602368,
+    "lk_after_ap": 1628486857,
+    "lk_after_data": [1628486858, 1628486859, 1628486860, 1628486861, 1628486862, 1628486864, 1628486865],
+    "start_slot": { "zv902": 2200, "zv300": 2192 },
+    "start_word": { "zv902": 42533, "zv300": 165761 },
+    "band_addr": {
+      "zv902": [1896116344, 1896116356, 1896116360, 1896116368, 1896125428, 1896125432, 1896125448, 1896125452],
+      "zv300": [1896119856, 1896119868, 1896119872, 1896119880, 1896132692, 1896132696, 1896132708, 1896132712]
+    },
+    "band_stock": {
+      "zv902": [166332652, 176163307, 5725500, 179505793, 149686408, 176228843, 9830655, 36110386],
+      "zv300": [0, 176163307, 0, 0, 0, 0, 0, 0]
+    },
+    "band_ours": {
+      "zv902": [0, 182388972, 5470500, 0, 2184, 2284, 32768000, 36110336],
+      "zv300": [0, 182388972, 5470500, 0, 2184, 2284, 100, 500]
+    },
+    "l1c_dump_base_ptr": { "zv902": 1897932672, "zv300": 1897930204 },
+    "l1c_rxdfe_dump_ctl": { "zv902": 1897936436, "zv300": 1897934436 },
+    "iq_dump_fallback": 1342308352
+  },
+  "symbols": {
+    "$comment": "The radio application firmware's Thumb-2 functions (bit 0 set), per platform, used by hook/hook.c. zv300 values from analog-n3 (N3 fw 01.00.0900).",
+    "omc_init": { "zv902": 42533, "zv300": 165761 },
+    "kal_task_create": { "zv902": 123857, "zv300": 144273 },
+    "vtask_delay": { "zv902": 202761, "zv300": 239577 },
+    "xtask_get_tick": { "zv902": 217325, "zv300": 259817 },
+    "dev_find_name": { "zv902": 58129, "zv300": 58573 },
+    "dev_open_id": { "zv902": 58221, "zv300": 58665 },
+    "dev_read": { "zv902": 58265, "zv300": 58709 },
+    "dev_write": { "zv902": 58405, "zv300": 58849 }
+  },
   "record": {
     "$comment": "DJI's recordings (record.c, movtime.c): DJI_nnnn.MOV in DCIM's folders on the SD card, as DJI's media service names them. After a recording of ours stops, its files get frame times that add up to the time it took: they are looked for until settle_ms after the stop, and one of fewer than min_frames frames, or whose frames do not last the time between the presses within slack_ms for a whole number of fields (frames lost), is left as it is.",
     "dcim": "/mnt/media_rw/sdcard0/DCIM",

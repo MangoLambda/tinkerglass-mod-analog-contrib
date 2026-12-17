@@ -22,6 +22,7 @@
 #include "cp_mrc4.h"
 #include "cp_offload.h"
 #include "iq_pack_lut.h"
+#include "../gen/tg_analog_contract.h"
 
 typedef int      (*omc_init_fn)(void);
 typedef int      (*kal_task_create_fn)(void **handle, const void *attr);
@@ -32,15 +33,15 @@ typedef void    *(*dev_open_id_fn)(uint32_t dev_id, uint16_t flags);
 typedef int      (*dev_read_fn)(void *dev, uint32_t off, void *buf, uint32_t len);
 typedef int      (*dev_write_fn)(void *dev, uint32_t off, const void *buf, uint32_t len);
 
-/* The firmware's functions (Thumb: bit 0 set) */
-#define STOCK_OMC_INIT   ((omc_init_fn)0x0000a625u)
-#define KAL_TASK_CREATE  ((kal_task_create_fn)0x0001e3d1u)
-#define VTASK_DELAY      ((vtask_delay_fn)0x00031809u)
-#define XTASK_GET_TICK   ((xtask_tick_fn)0x000350edu)
-#define DEV_FIND_NAME    ((dev_find_name_fn)0x0000e311u)
-#define DEV_OPEN_ID      ((dev_open_id_fn)0x0000e36du)
-#define DEV_READ         ((dev_read_fn)0x0000e399u)
-#define DEV_WRITE        ((dev_write_fn)0x0000e425u)
+/* The firmware's functions (Thumb: bit 0 set), per platform in contract.json ("radio"). */
+#define STOCK_OMC_INIT   ((omc_init_fn)TG_SYMBOLS_OMC_INIT)
+#define KAL_TASK_CREATE  ((kal_task_create_fn)TG_SYMBOLS_KAL_TASK_CREATE)
+#define VTASK_DELAY      ((vtask_delay_fn)TG_SYMBOLS_VTASK_DELAY)
+#define XTASK_GET_TICK   ((xtask_tick_fn)TG_SYMBOLS_XTASK_GET_TICK)
+#define DEV_FIND_NAME    ((dev_find_name_fn)TG_SYMBOLS_DEV_FIND_NAME)
+#define DEV_OPEN_ID      ((dev_open_id_fn)TG_SYMBOLS_DEV_OPEN_ID)
+#define DEV_READ         ((dev_read_fn)TG_SYMBOLS_DEV_READ)
+#define DEV_WRITE        ((dev_write_fn)TG_SYMBOLS_DEV_WRITE)
 
 #define REG32(addr) (*(volatile uint32_t *)(uintptr_t)(addr))
 /* What runs once a request or less: small instead of fast, the image has 24 KiB */
@@ -52,9 +53,9 @@ typedef int      (*dev_write_fn)(void *dev, uint32_t off, const void *buf, uint3
 #define MPU_RASR  0xe000eda0u
 
 /* The receiver's sample dump: its engine, and its control word in the physical layer core's RAM */
-#define L1C_DUMP_BASE_PTR  0x71202780u
-#define L1C_RXDFE_DUMP_CTL 0x71203634u
-#define IQ_DUMP_FALLBACK   0x50020000u
+#define L1C_DUMP_BASE_PTR  TG_RADIO_L1C_DUMP_BASE_PTR
+#define L1C_RXDFE_DUMP_CTL TG_RADIO_L1C_RXDFE_DUMP_CTL
+#define IQ_DUMP_FALLBACK   TG_RADIO_IQ_DUMP_FALLBACK
 
 #define ODJI_MAGIC           0x494a444fu
 #define CMD_PING             1u

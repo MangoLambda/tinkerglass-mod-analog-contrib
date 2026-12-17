@@ -21,6 +21,7 @@
 #include "../view/headband.h"
 #include "cp_mrc4.h"
 #include "cp_offload.h"
+#include "n3gain.h"
 #include "iq_pack_lut.h"
 #include "../gen/tg_analog_contract.h"
 
@@ -256,6 +257,10 @@ COLD static void search_hold(uint32_t wait_ms)
 #endif
 
 COLD static void pk_cal_align(void);
+#if TG_GAIN_LAYOUT == 2
+COLD static uint32_t n3_gain_set(uint32_t arg, uint32_t *out);
+static int n3_gain_was_used(void);
+#endif
 #if TUNE_LAYOUT == 2
 COLD static void cal_dc_words(int enable);
 #endif
@@ -286,6 +291,9 @@ COLD static uint32_t set_bw_code(uint32_t bw)
 COLD static void restore_digital_stock(void)
 {
     seize_gate(0);
+#if TG_GAIN_LAYOUT == 2
+    if (n3_gain_was_used()) (void)n3_gain_set(N3GAIN_RESTORE_ARG, NULL);
+#endif
     search_release();
 #if TUNE_LAYOUT == 2
     cal_dc_words(0);        /* stock RXDFE DC words before handing back to DJI O4 */
@@ -1277,6 +1285,117 @@ COLD static uint8_t *pk_buffers(uint32_t flags, uint32_t *cached)
 /* What the L1 core last set: an antenna's gain byte in bits 17-24, the step asked for in 7-12, external amplifier in 6 */
 #define L1C_GAIN_WORD(i) (TG_GAIN_L1C_GAIN_WORD + 4u * (i))
 #define L1C_GAIN_TABLE   TG_GAIN_L1C_GAIN_TABLE   /* points to the band's table in shared memory, a word a step */
+
+#if TG_GAIN_LAYOUT == 2
+/* Goggles N3 RFIC RX gain (analog-n3 g3_set_rx_gain): 17-word 5.8 GHz LUT driven by L1C, CH0 SPI
+ * templates in DTCM and live CH1 SPI registers. CH0 reads all-zero on N3; only CH1 is driven. */
+#define N3_TPL_MAX    TG_GAIN_N3_TPL_MAX
+static uint32_t g_n3_full_addr[N3_TPL_MAX], g_n3_full_o25[N3_TPL_MAX], g_n3_full_o2d[N3_TPL_MAX];
+static uint32_t g_n3_short_addr[N3_TPL_MAX], g_n3_full_n, g_n3_short_n;
+static uint32_t g_n3_lut_addr, g_n3_lut_orig[N3GAIN_LUT_LEN];
+static uint8_t  g_n3_lut_saved, g_n3_tpl_scanned, g_n3_used;
+
+static int n3_gain_was_used(void) { return g_n3_tpl_scanned || g_n3_lut_saved; }
+
+COLD static void n3_spi_write(uint32_t reg, uint32_t val)
+{
+    const uint32_t base = TG_GAIN_SPI_CH1;
+    REG32(base + TG_GAIN_N3_SPI_REG_W1) = TG_GAIN_N3_SPI_MODE_WR;
+    REG32(base + TG_GAIN_N3_SPI_REG_W2) = ((reg & 0x7fffu) << 8) | (val & 0xffu);
+    __asm__ volatile("dsb sy\n\t" ::: "memory");
+    REG32(base + TG_GAIN_N3_SPI_REG_GO) = TG_GAIN_N3_SPI_TRG;
+    for (uint32_t t = 0; t < 4000u; t++) if (REG32(base + TG_GAIN_N3_SPI_REG_DONE) & 2u) break;
+    REG32(base + TG_GAIN_N3_SPI_REG_ACK) = 2u;
+}
+
+COLD static void n3_gain_save_lut(void)
+{
+    if (g_n3_lut_saved) return;
+    uint32_t lut = REG32(TG_GAIN_L1C_GAIN_TABLE);
+    if (lut < TG_GAIN_LUT_RANGE_LO || lut > TG_GAIN_LUT_RANGE_HI || (lut & 3u) != 0u) lut = TG_GAIN_LUT_FALLBACK;
+    if (REG32(lut) == 0x16u && REG32(lut + 4u) == 0x15u && REG32(lut + 8u) == 0x14u) {
+        g_n3_lut_addr = lut;
+        for (uint32_t i = 0; i < N3GAIN_LUT_LEN; i++) g_n3_lut_orig[i] = REG32(lut + i * 4u);
+        g_n3_lut_saved = 1;
+    }
+}
+
+COLD static void n3_gain_scan_templates(void)
+{
+    if (g_n3_tpl_scanned) return;
+    g_n3_tpl_scanned = 1;
+    for (uint32_t a = TG_GAIN_N3_TPL_SCAN_LO; a <= TG_GAIN_N3_TPL_SCAN_HI; a += 4u) {
+        if (REG32(a) != 0x217cu) continue;
+        if (a >= TG_GAIN_N3_TPL_SCAN_LO + 0x18u &&
+            REG32(a - 16u) == 0x0780u && REG32(a - 12u) == 0x7c00u && REG32(a - 8u) == 0x2001u &&
+            REG32(a - 4u) == 0x217du && REG32(a + 4u) == 0x2801u && REG32(a + 8u) == 0x297du &&
+            REG32(a + 12u) == 0x297cu && REG32(a + 16u) == 0x0780u) {
+            if (g_n3_full_n < N3_TPL_MAX) {
+                const uint32_t idx = g_n3_full_n++;
+                g_n3_full_addr[idx] = a - 24u;
+                g_n3_full_o25[idx] = REG32(a - 24u);
+                g_n3_full_o2d[idx] = REG32(a - 20u);
+            }
+        } else if (REG32(a + 4u) == 0x2801u && REG32(a + 8u) == 0x297du &&
+                   REG32(a + 12u) == 0x297cu && REG32(a + 16u) == 0x0780u) {
+            if (g_n3_short_n < N3_TPL_MAX) g_n3_short_addr[g_n3_short_n++] = a;
+        }
+    }
+}
+
+COLD static uint32_t n3_gain_set(uint32_t arg, uint32_t *out)
+{
+    n3_gain_save_lut();
+    n3_gain_scan_templates();
+    uint32_t r21, r25; int custom;
+    const int restore = n3gain_select(arg, &r21, &r25, &custom);
+    (void)custom;
+    g_n3_used = 1;
+    if (g_n3_lut_saved) {
+        uint32_t v[N3GAIN_LUT_LEN];
+        n3gain_lut_fill(v, g_n3_lut_orig, r25, restore);
+        for (uint32_t i = 0; i < N3GAIN_LUT_LEN; i++) REG32(g_n3_lut_addr + i * 4u) = v[i];
+    }
+    const uint32_t hi = (r21 & 0xfeu) | 1u, lo = r21 & 0xfeu;
+    for (uint32_t i = 0; i < g_n3_full_n; i++) {
+        const uint32_t a = g_n3_full_addr[i];
+        if (restore) {
+            REG32(a) = g_n3_full_o25[i];
+            REG32(a + 4u) = g_n3_full_o2d[i];
+        } else {
+            uint32_t w[6];
+            n3gain_patch_full(g_n3_full_o25[i], g_n3_full_o2d[i], r25, r21, w);
+            REG32(a) = w[0];
+            REG32(a + 4u) = w[1];
+        }
+        REG32(a + 20u) = 0x2100u | hi;
+        REG32(a + 24u) = 0x2100u | lo;
+        REG32(a + 32u) = 0x2900u | hi;
+        REG32(a + 36u) = 0x2900u | lo;
+    }
+    for (uint32_t i = 0; i < g_n3_short_n; i++) {
+        uint32_t w[3];
+        n3gain_patch_short(r21, w);
+        const uint32_t a = g_n3_short_addr[i];
+        REG32(a) = w[0];
+        REG32(a + 8u) = w[1];
+        REG32(a + 12u) = w[2];
+    }
+    __asm__ volatile("dsb sy\n\t" ::: "memory");
+    uint8_t seq[7][2];
+    n3gain_live_spi(r21, r25, seq);
+    for (uint32_t i = 0; i < 7u; i++) n3_spi_write(seq[i][0], seq[i][1]);
+    if (out) {
+        out[0] = r21 & 0xfeu;
+        out[1] = r25;
+        out[2] = g_n3_full_n + g_n3_short_n + (g_n3_lut_saved ? 0x1000u : 0u);
+        out[3] = 0u;
+    }
+    return 0u;
+}
+#else
+#define n3_gain_was_used() 0
+#endif
 #define FG_DB0           45             /* the highest step's gain in dB, with the external amplifier */
 #define FG_DB_MAX        36             /* more only amplifies noise (gain.h) */
 
@@ -2034,6 +2153,14 @@ COLD static void odji_sdr_task(void *arg)
             break;
         }
 #ifdef HOOK_RAW_TEST
+#if TG_GAIN_LAYOUT == 2
+        case CMD_N3_GAIN: {
+            uint32_t res[4] = { 0, 0, 0, 0 };
+            n3_gain_set(req->a0, res);
+            send_rsp(opened, CMD_N3_GAIN, 0u, res, sizeof res);
+            break;
+        }
+#endif
         case CMD_RAW_TEST: {
             raw_test(opened, req->a0, req->a1, req->a2, req->a3);
             break;

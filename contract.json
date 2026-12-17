@@ -135,7 +135,20 @@
     "agc_peak_lo": { "zv902": 0, "zv300": 130 },
     "agc_retries": { "zv902": 0, "zv300": 20 },
     "agc_retry_ms": { "zv902": 0, "zv300": 3000 },
-    "agc_overload_s": { "zv902": 0, "zv300": 60 }
+    "agc_overload_s": { "zv902": 0, "zv300": 60 },
+    "layout": { "zv902": 1, "zv300": 2 },
+    "n3_spi_trg": { "zv902": 0, "zv300": 10756129 },
+    "n3_spi_mode_wr": { "zv902": 0, "zv300": 1920 },
+    "n3_spi_mode_rd": { "zv902": 0, "zv300": 12584833 },
+    "n3_spi_reg_w1": { "zv902": 0, "zv300": 16 },
+    "n3_spi_reg_w2": { "zv902": 0, "zv300": 20 },
+    "n3_spi_reg_rd": { "zv902": 0, "zv300": 24 },
+    "n3_spi_reg_go": { "zv902": 0, "zv300": 28 },
+    "n3_spi_reg_done": { "zv902": 0, "zv300": 68 },
+    "n3_spi_reg_ack": { "zv902": 0, "zv300": 80 },
+    "n3_tpl_scan_lo": { "zv902": 0, "zv300": 1898303488 },
+    "n3_tpl_scan_hi": { "zv902": 0, "zv300": 1898366912 },
+    "n3_tpl_max": { "zv902": 0, "zv300": 64 }
   },
   "rxdfe": {
     "$comment": "The four receiver chains' counters: ticks at ticks_base + 0x1000*i (1 kHz; on zv300 only chains 2 and 3 tick) and the power meter at power_base + 0x1000*i. zv300 power register is not known (analog-n3 reads CP mean/peak instead) and is never read while ants.meters is 0.",

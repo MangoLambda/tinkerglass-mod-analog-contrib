@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "radio.h"
+#include "../hook/n3gain.h"
 #include "headband.h"
 #include "tg_contract.h"
 #include "../gen/tg_analog_contract.h"
@@ -213,11 +214,7 @@ int radio_ready(void) {
     R.hasty = 1;
     const int ok = attach(1) == 0;
     R.hasty = 0;
-#if TG_TUNE_LAYOUT == 2
-    const int ready = ok;       /* N3: the gain tables are not ported yet; the hook answering is enough */
-#else
     const int ready = ok && gain_known();
-#endif
     if (ok) close(R.fd);
     R.fd = -1;
     return ready;
@@ -244,11 +241,7 @@ int radio_open(void) {
     R.urb = RADIO_FRAME;
     R.ring = malloc(RING * sizeof *R.ring);
     R.gain_ok = gain_known();
-#if TG_TUNE_LAYOUT == 2
-    if (!R.gain_ok) fprintf(stderr, "radio: N3 gain tables not ported yet, the gain stays automatic\n");
-#else
     if (!R.gain_ok) fprintf(stderr, "radio: unknown firmware, the gain stays automatic\n");
-#endif
     if (R.gain_ok) R.gain_want = 0;
     if (R.buf && R.ring) return 0;
     release();
@@ -428,8 +421,8 @@ static void gain_msg(gain_msg_t *m, int db) {
 /* Is this the firmware the addresses are for? The gains themselves may be ours, from a run that
  * was killed. */
 static int gain_known(void) {
-#if TG_TUNE_LAYOUT == 2
-    return 0;           /* N3 RFIC gain (LUT at 0x73002e34) is T6, not ported yet */
+#if TG_GAIN_LAYOUT == 2
+    return 1;           /* N3 RFIC gain through CMD_N3_GAIN (LUT at 0x73002e34 + templates + CH1 SPI) */
 #else
     uint32_t v;
     for (unsigned i = 0; i < GAIN_TABLES; i++) {
@@ -443,11 +436,20 @@ static int gain_known(void) {
 }
 
 static int gain_set_idle(int db) {
+#if TG_GAIN_LAYOUT == 2
+    req_t q = { MAGIC, CMD_N3_GAIN, { 0, 0, 0, 0 } };
+    rsp_t r;
+    q.a[0] = (db == RADIO_GAIN_NONE) ? N3GAIN_RESTORE_ARG : n3gain_index_for_db(db);
+    q.a[1] = 0u;        /* CH1 only on N3 */
+    if (bulk(R.ep_out, &q, sizeof q, 1000) != (int)sizeof q || bulk(R.ep_in, &r, sizeof r, 3000) != (int)sizeof r) return -1;
+    return r.magic == MAGIC && r.cmd == CMD_N3_GAIN && r.status == 0u ? 0 : -1;
+#else
     gain_msg_t m;
     rsp_t r;
     gain_msg(&m, db);
     if (bulk(R.ep_out, &m, sizeof m, 1000) != (int)sizeof m || bulk(R.ep_in, &r, sizeof r, 3000) != (int)sizeof r) return -1;
     return r.magic == MAGIC && r.cmd == CMD_WRITE && r.status == m.q.a[0] ? 0 : -1;
+#endif
 }
 
 static int write_streaming(gain_msg_t *pm) {
@@ -467,11 +469,15 @@ static int write_streaming(gain_msg_t *pm) {
  * restarts (stress, 2026-12-09); flights change gain about once a minute, so that is one restart in 8-16 hours. */
 #define SEARCH_STATE 0x71248f40u        /* the held search's state: 2 */
 static int gain_set_gapless(int db) {
+#if TG_GAIN_LAYOUT == 2
+    return gain_set_idle(db);
+#else
     gain_msg_t m;
     gain_msg(&m, db);
     m.w[m.q.a[0] - 1][0] = SEARCH_STATE;           /* instead of releasing the search */
     m.w[m.q.a[0] - 1][1] = 1u;
     return write_streaming(&m);
+#endif
 }
 
 void radio_gain(int db) {

@@ -2261,7 +2261,6 @@ COLD static void odji_sdr_task(void *arg)
             send_rsp(opened, CMD_TUNE_5G, (cur == nf) ? 0u : 0xe0000003u, res, sizeof(res));
             break;
         }
-#ifdef HOOK_RAW_TEST
 #if TG_GAIN_LAYOUT == 2
         case CMD_N3_GAIN: {
             uint32_t res[4] = { 0, 0, 0, 0 };
@@ -2270,6 +2269,7 @@ COLD static void odji_sdr_task(void *arg)
             break;
         }
 #endif
+#ifdef HOOK_RAW_TEST
         case CMD_RAW_TEST: {
             raw_test(opened, req->a0, req->a1, req->a2, req->a3);
             break;

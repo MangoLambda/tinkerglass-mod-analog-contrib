@@ -383,19 +383,18 @@ int tg_mod_init(const tg_host *host)
     if (fd >= 0) close(fd);
     buf[n > 0 ? n : 0] = 0;
     if (!build_ok(buf)) {
-        /* The offsets above are for this one build; on anything else the
-           pointer checks would fail anyway, but fail before patching. */
-        TG_LOG(H, TG_WARN, "off: needs fw 01.00.1600 (build 38460)");
-        return 0;
+        /* The offsets above are for this one build; on anything else (N3: 29024) the
+           stock-menu hooks are left alone; the entry thread below still runs the radio service. */
+        TG_LOG(H, TG_INFO, "stock menu hooks off: needs G3 fw 01.00.1600 (build 38460)");
+    } else {
+        pthread_t th;
+        pthread_attr_t a;
+        pthread_attr_init(&a);
+        pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+        int r = pthread_create(&th, &a, worker, NULL);
+        pthread_attr_destroy(&a);
+        if (r != 0) TG_LOG(H, TG_ERROR, "off: no worker thread");
     }
-
-    pthread_t th;
-    pthread_attr_t a;
-    pthread_attr_init(&a);
-    pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
-    int r = pthread_create(&th, &a, worker, NULL);
-    pthread_attr_destroy(&a);
-    if (r != 0) TG_LOG(H, TG_ERROR, "off: no worker thread");
     if (analog_entry_start(host) != 0)   /* consumes the press files */
         TG_LOG(H, TG_ERROR, "off: no entry thread");
     return 0;   /* everything above only declined; the start stays healthy */

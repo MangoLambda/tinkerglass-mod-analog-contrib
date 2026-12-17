@@ -46,6 +46,7 @@
 #include "service.h"
 #include "trim.h"
 #include "video.h"
+#include "dropout.h"
 #include "tg_contract.h"
 
 
@@ -373,8 +374,8 @@ static int g_good, g_bad, g_chase = 1;
 static uint64_t g_kept;                 /* the decoder's lines at the last field's end, those on time at bit 32; atomic, for the HUD */
 static unsigned g_fields, g_synced;     /* since the start */
 
-static void noise(const uint8_t *ph, int n) {
-    V.jumps += noise_steps(ph, n); V.steps += (unsigned)n;
+static void noise(const uint8_t *ph, int n, int fm8) {
+    V.jumps += sample_noise(ph, n, fm8); V.steps += (unsigned)n;
 }
 static uint64_t g_jumps, g_steps;       /* since the start, as g_fields */
 static unsigned g_lines;
@@ -443,23 +444,37 @@ static void offset_doubt(void) {
 static uint32_t g_epoch;
 
 static void block_done(block_t *b, uint64_t t_us) {
-    /* The radio's own small steps hardly move the offset (0.5 to 3.5 % over 40 dB, 2026-12-12), and learning it again at each
-     * of them would leave it unsettled */
-    static int at;
-    if (b->epoch != g_epoch && (!b->led || abs(b->gain - at) >= 6)) { at = b->gain; offset_regain(); }
-    g_epoch = b->epoch;
-    const uint64_t t0 = now_us();
-    float d[2];
-    const int sure = g_file || __atomic_load_n(&g_good, __ATOMIC_RELAXED) >= SURE_AFTER;
     static antenna_join_t join;
-    const int change = b->ant != join.ant;
-    offset_remove(b->ph, b->n, b->ant, sure, d);
-    offset_doubt();
-    antenna_join(&join, b->ph, b->n, b->ant, !b->lost);
-    const float a = sqrtf(d[0] * d[0] + d[1] * d[1]);
+    const uint64_t t0 = b->fm8 ? 0 : now_us();
+    int change = 0;
+    float power = 0;
+    /* FM8 is already differentiated. A phase rotation would shift the entire
+     * video's level. Discard phase history before returning to phase input. */
+    if (b->fm8) {
+        join = (antenna_join_t){ .ant = -1 };
+    } else {
+        /* The radio's own small steps hardly move the offset (0.5 to 3.5 % over 40 dB, 2026-12-12), and learning it again at each
+         * of them would leave it unsettled */
+        static int at;
+        if (b->epoch != g_epoch && (!b->led || abs(b->gain - at) >= 6)) { at = b->gain; offset_regain(); }
+        g_epoch = b->epoch;
+        float d[2];
+        const int sure = g_file || __atomic_load_n(&g_good, __ATOMIC_RELAXED) >= SURE_AFTER;
+        if (join.ant < 0) {
+            for (int a = 0; a < 4; a++) offset_forget(a);
+            join.ant = b->ant;
+        }
+        change = b->ant != join.ant;
+        offset_remove(b->ph, b->n, b->ant, sure, d);
+        offset_doubt();
+        antenna_join(&join, b->ph, b->n, b->ant, !b->lost);
+        power = d[0] * d[0] + d[1] * d[1];
+    }
     b->t_us = t_us;
     pthread_mutex_lock(&C.mu);
-    C.busy += now_us() - t0; C.sum += (double)(a * a); C.count++; C.ant[b->ant]++; C.changes += (unsigned)change;
+    if (!b->fm8) {
+        C.busy += now_us() - t0; C.sum += power; C.count++; C.ant[b->ant]++; C.changes += (unsigned)change;
+    }
     C.wr++;
     pthread_cond_broadcast(&C.cv);
     while (C.wr - C.rd >= BLOCKS && !C.end) pthread_cond_wait(&C.cv, &C.mu);
@@ -581,10 +596,14 @@ static void fields_tell(const block_t *b, uint32_t end) {
 }
 
 #define PIECE 2048u                     /* samples: the scaler gets new lines this often, 2 at a time */
-static void decode(const block_t *b) {
+static void decode(block_t *b, int compensate) {
+    static dropout_t dropout;
+    _Static_assert(PIECE <= DROPOUT_PIECE_MAX, "dropout history requires small decoder pieces");
+    const int active = b->fm8 && compensate && D.flywheel && RADIO_RATE == DROPOUT_RATE;
+    dropout_begin(&dropout, b->run, b->lost != 0, active);
     const uint64_t t0 = now_us();
-    const uint8_t *ph = b->ph;
-    if (!b->fm8) noise(ph, b->n);
+    uint8_t *ph = b->ph;
+    noise(ph, b->n, b->fm8);
     K.samples += b->lost;
     const int gone = b->lost ? fm_cvbs_skip(&D, b->lost) : 0;
     if (gone > 1) V.parity.n += (unsigned)(gone - 1);  /* parity_next tells the fields apart by counting them */
@@ -593,6 +612,7 @@ static void decode(const block_t *b) {
      * not started to draw the next one over it. */
     for (unsigned n = (unsigned)b->n, k; n; n -= k, ph += k) {
         k = n < PIECE ? n : PIECE;
+        if (active) dropout_piece(&dropout, ph, k, D.hsync_locked ? D.out_h : 0, D.p_est);
         const int ends = (b->fm8 ? fm_cvbs_process_fm8(&D, ph, k) : fm_cvbs_process_phase8(&D, ph, k)) > 0;
         V.sent = b->ideal - (n - k + (unsigned)D.ph_pend_n + D.vb_len - (double)D.line_start) * 1e6 / RADIO_RATE;
         if (ends) { field_end(b->t_us); field_begin(); fields_tell(b, b->pos + (unsigned)b->n - (n - k)); }
@@ -992,7 +1012,7 @@ int main(int argc, char **argv) {
         const int have = C.wr != C.rd, end = C.end;
         pthread_mutex_unlock(&C.mu);
         if (have) {
-            decode(&C.b[C.rd % BLOCKS]);
+            decode(&C.b[C.rd % BLOCKS], set.fm8_dropouts);
             pthread_mutex_lock(&C.mu);
             C.rd++;
             pthread_cond_broadcast(&C.cv);

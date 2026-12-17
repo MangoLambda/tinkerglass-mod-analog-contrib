@@ -218,5 +218,10 @@
     "version": 32,
     "fixed": "dji,no-change-rate",
     "most_ppm": 100
+  },
+
+  "paths": {
+    "$comment": "Where the analog service binary is installed (entry.c g_view). zv902: relative to the mod's files dir in the versioned layout. zv300 (flat enforcing backend): the flat /vendor file, because dji_services cannot execute files under /data.",
+    "view_bin": { "zv902": "bin/analog_view", "zv300": "/vendor/tg_analog_analog_view" }
   }
 }

@@ -80,10 +80,12 @@ static int bulk(int ep, void *data, unsigned len, unsigned ms) {
     return ioctl(R.fd, USBDEVFS_BULK, &b);
 }
 
+static uint32_t g_rsp_body[8];   /* last reply payload, for diagnostics */
 static int command(uint32_t cmd, uint32_t a0, uint32_t *status) {
     req_t q = { MAGIC, cmd, { a0, 0, 0, 0 } };
     rsp_t r;
     uint8_t body[1024];
+    memset(g_rsp_body, 0, sizeof g_rsp_body);
     if (bulk(R.ep_out, &q, sizeof q, R.hasty ? 150 : 1000) != (int)sizeof q) return -1;
     if (bulk(R.ep_in, body, sizeof body, R.hasty ? 150 : 3000) != (int)sizeof r) return -1;
     memcpy(&r, body, sizeof r);
@@ -93,6 +95,7 @@ static int command(uint32_t cmd, uint32_t a0, uint32_t *status) {
         if (n <= 0) return -1;
         got += (uint32_t)n;
     }
+    if (r.len >= 4) memcpy(g_rsp_body, body, r.len < sizeof g_rsp_body ? r.len : sizeof g_rsp_body);
     if (status) *status = r.status;
     return 0;
 }
@@ -251,12 +254,18 @@ int radio_open(void) {
 int radio_tune(int mhz) {
     uint32_t st = 1;
     if (mhz < 5470 || mhz > 5969) return -1;
-    if (R.gain_ok && gain_set_idle(R.gain_want) < 0) return -1;     /* tuning opens a window with it */
+    if (R.gain_ok && gain_set_idle(R.gain_want) < 0) {     /* tuning opens a window with it */
+        fprintf(stderr, "radio: gain_set_idle(%d) failed\n", R.gain_want);
+        return -1;
+    }
     R.gain_now = R.gain_want;
     /* just after the radio's start its search takes a second or two to begin */
     for (int i = 0; i < 5; i++) {
-        if (command(CMD_TUNE, 2284u + (uint32_t)(mhz - 5470), &st) < 0) return -1;
+        const int cr = command(CMD_TUNE, 2284u + (uint32_t)(mhz - 5470), &st);
+        if (cr < 0) { fprintf(stderr, "radio: CMD_TUNE transport failed\n"); return -1; }
         if (st == 0) return 0;
+        fprintf(stderr, "radio: CMD_TUNE nf=%u status=0x%x cur=%u ms=%u\n",
+                2284u + (uint32_t)(mhz - 5470), st, g_rsp_body[0], g_rsp_body[1]);
     }
     return -1;
 }
@@ -442,7 +451,17 @@ static int gain_set_idle(int db) {
     q.a[0] = (db == RADIO_GAIN_NONE) ? N3GAIN_RESTORE_ARG : n3gain_index_for_db(db);
     q.a[1] = 0u;        /* CH1 only on N3 */
     if (bulk(R.ep_out, &q, sizeof q, 1000) != (int)sizeof q || bulk(R.ep_in, &r, sizeof r, 3000) != (int)sizeof r) return -1;
-    return r.magic == MAGIC && r.cmd == CMD_N3_GAIN && r.status == 0u ? 0 : -1;
+    if (r.magic != MAGIC || r.cmd != CMD_N3_GAIN) return -1;
+    /* the reply carries 16 bytes of payload (r21, r25, counts): drain it, or the next command
+     * reads it as its header (CMD_TUNE then fails as a transport error) */
+    uint8_t body[64];
+    for (uint32_t got = 0; got < r.len;) {
+        const uint32_t want = r.len - got < sizeof body ? r.len - got : (uint32_t)sizeof body;
+        const int n = bulk(R.ep_in, body, want, 3000);
+        if (n <= 0) return -1;
+        got += (uint32_t)n;
+    }
+    return r.status == 0u ? 0 : -1;
 #else
     gain_msg_t m;
     rsp_t r;

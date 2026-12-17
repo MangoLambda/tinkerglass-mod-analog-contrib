@@ -14,17 +14,24 @@
 #define NOISE_CLEAR 8           /* %, at most, with the line syncs */
 #define NOISE_ONLY  17
 #define NOISE_BLOCK 64
-static inline unsigned noise_steps(const uint8_t *ph, int n)
+/* FM8 already contains the signed steps. Skip byte zero in both formats so
+ * the 64-sample windows and the phase reference agree across frame boundaries. */
+static inline unsigned sample_noise(const uint8_t *ph, int n, int fm8)
 {
     unsigned k = 0;
     for (int i = 1; i < n; i += NOISE_BLOCK) {
         const int e = i + NOISE_BLOCK < n ? i + NOISE_BLOCK : n;
         int sum = 0;
-        for (int j = i; j < e; j++) sum += (int8_t)(uint8_t)(ph[j] - ph[j - 1]);
+        for (int j = i; j < e; j++) sum += (int8_t)(uint8_t)(ph[j] - (fm8 ? 0 : ph[j - 1]));
         const uint8_t mean = (uint8_t)(sum / (e - i));
-        for (int j = i; j < e; j++) k += (uint8_t)(ph[j] - ph[j - 1] - mean + 64) > 128;
+        for (int j = i; j < e; j++) k += (uint8_t)(ph[j] - (fm8 ? 0 : ph[j - 1]) - mean + 64) > 128;
     }
     return k;
+}
+
+static inline unsigned noise_steps(const uint8_t *ph, int n)
+{
+    return sample_noise(ph, n, 0);
 }
 
 /* The share of lines with their sync on time that is enough for a picture. A transmitter that deviates far or is off the

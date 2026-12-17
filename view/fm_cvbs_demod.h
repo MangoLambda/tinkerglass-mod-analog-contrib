@@ -223,6 +223,8 @@ typedef struct {
     double   v_cand_at;         /*   ... where the last one was (line_ctr + fraction) */
     int      fly_mode;          /* the flywheel setting the state above was built with */
     float    vs_frac;           /* where in its line the last V-sync was detected (0..1 of a line) */
+    /* ---- FM8 input (N3 CP offload): cumulative phase reconstructed from FM delta bytes ---- */
+    uint8_t  fm8_phase;
 } fm_cvbs_demod_t;
 
 /* Initialize demodulator state for a given sample rate (e.g. 15360000 or 7680000). */
@@ -244,6 +246,10 @@ int fm_cvbs_process_i16_strided(fm_cvbs_demod_t *d, const int16_t *iq, uint32_t 
  * the discriminator reduces to a byte subtraction. Do not mix with the I/Q entry points
  * on one demodulator instance. */
 int fm_cvbs_process_phase8(fm_cvbs_demod_t *d, const uint8_t *ph, uint32_t count);
+
+/* Process FM discriminator bytes (signed 8-bit delta angle, 1/256 turn; IQP_FMT_FM8 from the N3 CP):
+ * the cumulative phase is reconstructed (one byte add per sample) and fed to the phase8 path. */
+int fm_cvbs_process_fm8(fm_cvbs_demod_t *d, const uint8_t *fm, uint32_t count);
 
 /* `count` samples are missing from the stream at this point: the receiver paused, or the
  * reader fell behind and skipped ahead. The line and field timing runs on across the gap,

@@ -2285,6 +2285,23 @@ int fm_cvbs_process_phase8(fm_cvbs_demod_t *d, const uint8_t *ph, uint32_t count
     return fields;
 }
 
+int fm_cvbs_process_fm8(fm_cvbs_demod_t *d, const uint8_t *fm, uint32_t count)
+{
+    /* FM bytes are phase differences: sum them back into phase bytes (exact 8-bit wrap) and use
+     * the phase8 front end (click blanking, flywheel and line decoder included). */
+    int fields = 0;
+    uint8_t acc = d->fm8_phase;
+    uint8_t buf[CVBS_BLOCK];
+    while (count > 0u) {
+        uint32_t k = count < (uint32_t)CVBS_BLOCK ? count : (uint32_t)CVBS_BLOCK;
+        for (uint32_t i = 0; i < k; i++) { acc = (uint8_t)(acc + fm[i]); buf[i] = acc; }
+        fm += k; count -= k;
+        fields += fm_cvbs_process_phase8(d, buf, k);
+    }
+    d->fm8_phase = acc;
+    return fields;
+}
+
 int fm_cvbs_skip(fm_cvbs_demod_t *d, uint32_t count)
 {
     if (count == 0u) return 0;

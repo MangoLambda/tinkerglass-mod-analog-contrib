@@ -416,7 +416,7 @@ static unsigned g_pairs[2];             /* two-antenna frames with one antenna, 
 static double g_antp[4];                /* all four combined: each antenna's power, summed over frames */
 static float g_antnow[4];               /* the same, smoothed (70 ms), for the HUD; atomic */
 #define BLOCKS 128u
-typedef struct { uint64_t t_us; double ideal; uint32_t lost, epoch, pos, run; int n, ant, gain, led; uint8_t ph[OFFSET_BLOCK]; } block_t;
+typedef struct { uint64_t t_us; double ideal; uint32_t lost, epoch, pos, run; int n, ant, gain, led; uint8_t fm8; uint8_t ph[OFFSET_BLOCK]; } block_t;
 static struct {
     pthread_mutex_t mu; pthread_cond_t cv;
     block_t b[BLOCKS];
@@ -520,6 +520,7 @@ static void clean(const radio_frame_t *r) {
     block_t *b = &C.b[C.wr % BLOCKS];
     b->n = r->u.h.n; b->ant = (int)IQP_FMT_ANT(r->u.h.fmt); b->lost = lost; b->epoch = r->gain_epoch; b->ideal = skew_ideal(&g_skew);
     b->gain = r->gain; b->led = r->led; b->pos = r->pos; b->run = r->run;
+    b->fm8 = (uint8_t)((r->u.h.fmt & IQP_FMT_MASK) == IQP_FMT_FM8);
     lost = 0;
     if ((r->u.h.fmt & IQP_FMT_MASK) == IQP_FMT_IQ44) {
         if (!iq44[0]) iqp_build_iq44_lut(iq44);
@@ -582,7 +583,7 @@ static void fields_tell(const block_t *b, uint32_t end) {
 static void decode(const block_t *b) {
     const uint64_t t0 = now_us();
     const uint8_t *ph = b->ph;
-    noise(ph, b->n);
+    if (!b->fm8) noise(ph, b->n);
     K.samples += b->lost;
     const int gone = b->lost ? fm_cvbs_skip(&D, b->lost) : 0;
     if (gone > 1) V.parity.n += (unsigned)(gone - 1);  /* parity_next tells the fields apart by counting them */
@@ -591,7 +592,7 @@ static void decode(const block_t *b) {
      * not started to draw the next one over it. */
     for (unsigned n = (unsigned)b->n, k; n; n -= k, ph += k) {
         k = n < PIECE ? n : PIECE;
-        const int ends = fm_cvbs_process_phase8(&D, ph, k) > 0;
+        const int ends = (b->fm8 ? fm_cvbs_process_fm8(&D, ph, k) : fm_cvbs_process_phase8(&D, ph, k)) > 0;
         V.sent = b->ideal - (n - k + (unsigned)D.ph_pend_n + D.vb_len - (double)D.line_start) * 1e6 / RADIO_RATE;
         if (ends) { field_end(b->t_us); field_begin(); fields_tell(b, b->pos + (unsigned)b->n - (n - k)); }
         else field_grow(D.cur_line - (D.out_h == 288 ? 23 : 20));

@@ -22,6 +22,7 @@
 #include "cp_mrc4.h"
 #include "cp_offload.h"
 #include "n3gain.h"
+#include "n3cp_ap.h"
 #include "iq_pack_lut.h"
 #include "../gen/tg_analog_contract.h"
 
@@ -2168,6 +2169,39 @@ COLD static void odji_sdr_task(void *arg)
 #else
         case CMD_IQ_STREAM_PACKED: {
             run_iq_stream_packed(opened, req->a0, req->a1, req->a2, req->a3);
+            break;
+        }
+#endif
+#if TG_CP_LAYOUT == 2
+        case N3CP_CMD_STATUS: {
+            volatile n3cp_ctrl_t *c = (volatile n3cp_ctrl_t *)(uintptr_t)TG_CP_CTRL_ADDR;
+            uint32_t res[8] = { c->cp_ready, c->cp_heartbeat, c->done_seq, c->out_nbytes,
+                                c->out_mean_abs, c->out_mrc_diag, c->last_cycles, c->bench[7] };
+            send_rsp(opened, N3CP_CMD_STATUS, 0u, res, sizeof res);
+            break;
+        }
+        case N3CP_CMD_JOB: {
+            volatile n3cp_ctrl_t *c = (volatile n3cp_ctrl_t *)(uintptr_t)TG_CP_CTRL_ADDR;
+            uint32_t res[8];
+            for (uint32_t i = 0; i < 8u; i++) ((volatile uint32_t *)res)[i] = 0u;
+            if (n < (int)(sizeof(struct odji_req) + 4u) || !n3cp_ap_ready(c)) {
+                const uint32_t err = (n < (int)(sizeof(struct odji_req) + 4u)) ? 0xe0000006u : 0xe0000004u;
+                send_rsp(opened, N3CP_CMD_JOB, err, res, sizeof res);
+                break;
+            }
+            const uint8_t *nsb = g_rx_buf + sizeof(struct odji_req);
+            uint32_t ns = (uint32_t)nsb[0] | ((uint32_t)nsb[1] << 8) | ((uint32_t)nsb[2] << 16) | ((uint32_t)nsb[3] << 24);
+            n3cp_ap_arm(c);
+            const uint32_t seq = n3cp_ap_submit(c, req->a0, req->a1 & 0xffu, req->a2, req->a3, ns, 0u, 0u);
+            __asm__ volatile("dsb sy\n\t" ::: "memory");
+            const uint32_t t0 = REG32(DWT_CYCCNT);
+            int ok = 0;
+            for (uint32_t k = 0; k < 200000000u; k++) { if (n3cp_ap_done(c, seq)) { ok = 1; break; } }
+            const uint32_t cyc = REG32(DWT_CYCCNT) - t0;
+            n3cp_ap_idle(c);
+            res[0] = seq; res[1] = c->out_nbytes; res[2] = c->out_mean_abs; res[3] = c->out_mrc_diag;
+            res[4] = c->last_cycles; res[5] = ok ? 0u : 0xe0000005u; res[6] = cyc; res[7] = c->bench[7];
+            send_rsp(opened, N3CP_CMD_JOB, ok ? 0u : 0xe0000005u, res, sizeof res);
             break;
         }
 #endif

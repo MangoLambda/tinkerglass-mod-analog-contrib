@@ -40,6 +40,7 @@
 #define IQP_FMT_PH8X2    3u   /* two antennas: a 4-byte prelude, then [phase a, phase b] a sample (a: the lower antenna) */
 #define IQP_FMT_IQ8X4    4u   /* four antennas: [I0 Q0 I1 Q1 I2 Q2 I3 Q3] int8 a sample, as the dump engine writes them */
 #define IQP_FMT_IQ8_MRC4 5u   /* four antennas combined on CP: 16-byte prelude (4 x uint32 ant_p), then [I Q] int8 a sample: the goggles filter it and take the phase */
+#define IQP_FMT_FM8      6u   /* N3 CP offload: one signed FM discriminator byte a sample (1/256 turn), already demodulated on the CP */
 #define IQP_IQ8_MRC4_PRELUDE 16u
 #define IQP_IQ8_MRC4_UP(w)   ((w) >> 24)          /* in the prelude's first word: the samples are this many bits finer, 0 .. 3 */
 #define IQP_IQ8_MRC4_POWER(w) ((w) & 0xffffffu)   /* in each of its words; the top bytes of the second and third: headband.h */

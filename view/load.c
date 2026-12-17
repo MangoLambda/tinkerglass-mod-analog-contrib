@@ -318,6 +318,31 @@ static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t c
         if (!word_is(tty, HOOK_AT + (uint32_t)i, w)) { fail("the hook did not arrive whole"); goto out; }
     }
     if (stopped()) goto out;
+#if TG_SEIZE_ENABLE
+    {
+        static const uint32_t stub[] = TG_SEIZE_STUB_WORDS;
+        static const uint32_t stock[] = TG_SEIZE_HOOK_STOCK;
+        static const uint32_t ours[] = TG_SEIZE_HOOK_OURS;
+        int ok = 1;
+        for (size_t i = 0; i < TG_SEIZE_HOOK_STOCK_COUNT && ok; i++)
+            ok = word_is(tty, TG_SEIZE_HOOK_AT + (uint32_t)i * 4u, stock[i]);
+        if (!ok || !word_is(tty, TG_SEIZE_STUB_AT, 0u)) {
+            fail("the N3 seize stub site is not stock, leaving it alone");
+            goto out;
+        }
+        if (set_word(tty, TG_SEIZE_FLAG, 0u) < 0) goto out;
+        for (size_t i = 0; i < TG_SEIZE_STUB_WORDS_COUNT; i++)
+            if (set_word(tty, TG_SEIZE_STUB_AT + (uint32_t)i * 4u, stub[i]) < 0) goto out;
+        for (size_t i = 0; i < TG_SEIZE_HOOK_OURS_COUNT; i++)
+            if (set_word(tty, TG_SEIZE_HOOK_AT + (uint32_t)i * 4u, ours[i]) < 0) goto out;
+        for (size_t i = 0; i < TG_SEIZE_STUB_WORDS_COUNT && ok; i++)
+            ok = word_is(tty, TG_SEIZE_STUB_AT + (uint32_t)i * 4u, stub[i]);
+        for (size_t i = 0; i < TG_SEIZE_HOOK_OURS_COUNT && ok; i++)
+            ok = word_is(tty, TG_SEIZE_HOOK_AT + (uint32_t)i * 4u, ours[i]);
+        if (!ok) { fail("the N3 seize stub did not hold"); goto out; }
+        fprintf(stderr, "radio: N3 seize gate stub installed (%zu B)\n", sizeof stub);
+    }
+#endif
     if (TG_CAPS_CP && cp && cp_n >= 4) {
         if (word_is(tty, CP_IDLE_PATCH_GLOB, CP_IDLE_ORIG_WORD)) {
             if (fb_send(fd, NULL, cp, cp_n) < 0 ||

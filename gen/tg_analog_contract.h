@@ -77,6 +77,17 @@
 #define TG_CAPS_CLOCK 1
 #define TG_CAPS_GFSK 1
 
+#define TG_SEIZE_ENABLE 0
+#define TG_SEIZE_FLAG 0
+#define TG_SEIZE_STUB_AT 0
+#define TG_SEIZE_STUB_WORDS_COUNT 0
+#define TG_SEIZE_STUB_WORDS {  }
+#define TG_SEIZE_HOOK_AT 0
+#define TG_SEIZE_HOOK_STOCK_COUNT 0
+#define TG_SEIZE_HOOK_STOCK {  }
+#define TG_SEIZE_HOOK_OURS_COUNT 0
+#define TG_SEIZE_HOOK_OURS {  }
+
 #define TG_RECORD_DCIM "/mnt/media_rw/sdcard0/DCIM"
 #define TG_RECORD_PREFIX "DJI_"
 #define TG_RECORD_SUFFIX ".MOV"

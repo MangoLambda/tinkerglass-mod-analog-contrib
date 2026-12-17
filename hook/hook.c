@@ -94,6 +94,18 @@ static inline uint32_t tune_cur_nf(void) { return (REG32(TUNE_CUR_NF) >> TUNE_CU
 #define RX_COUNT_STOCK       TG_SEARCH_RX_COUNT_STOCK
 #define RX_COUNT_ALL         TG_SEARCH_RX_COUNT_ALL
 
+/* Goggles N3 zero-seize gate flag (contract seize): 1 while the ring streams, 0 during tune/restore */
+#if TG_SEIZE_ENABLE
+#define SEIZE_FLAG TG_SEIZE_FLAG
+COLD static void seize_gate(uint32_t on)
+{
+    REG32(SEIZE_FLAG) = on;
+    __asm__ volatile("dsb sy\n\t" ::: "memory");
+}
+#else
+#define seize_gate(on) ((void)(on))
+#endif
+
 struct __attribute__((packed)) odji_req {
     uint32_t magic;
     uint32_t cmd;
@@ -273,6 +285,7 @@ COLD static uint32_t set_bw_code(uint32_t bw)
 
 COLD static void restore_digital_stock(void)
 {
+    seize_gate(0);
     search_release();
 #if TUNE_LAYOUT == 2
     cal_dc_words(0);        /* stock RXDFE DC words before handing back to DJI O4 */
@@ -292,6 +305,7 @@ COLD static void restore_digital_stock(void)
 
 COLD static uint32_t tune_5g_sync(uint32_t nf, uint32_t *out_ms)
 {
+    seize_gate(0);
     search_release();
 #if TUNE_LAYOUT == 2
     pk_cal_align();         /* align 5.8 GHz path modes to 2 and switch to slow-only DC (analog-n3) */
@@ -636,6 +650,7 @@ static uint32_t pk_cycles_per_tick(void)
 /* Samples after the receive filter, into a ring of PK_RING_LEN */
 COLD static void pk_ring_arm(uint32_t base, uint32_t ant_mask)
 {
+    seize_gate(0);
     REG32(L1C_RXDFE_DUMP_CTL + 0x00u) = 0u;
     REG32(base + 0x38u) = 1u;
     __asm__ volatile("dsb sy\n\t" ::: "memory");
@@ -663,7 +678,7 @@ COLD static void pk_ring_arm(uint32_t base, uint32_t ant_mask)
 
     for (uint32_t w = 0; w < 100u; w++) {
         const uint32_t cur = REG32(base + 0x5cu);
-        if (cur >= PK_RING_BASE && cur < PK_RING_BASE + PK_RING_LEN) break;
+        if (cur >= PK_RING_BASE && cur < PK_RING_BASE + PK_RING_LEN) { seize_gate(1); break; }
         VTASK_DELAY(1);
     }
 }
@@ -721,6 +736,7 @@ COLD static void hb_reset(void)
 
 COLD static void pk_ring_stop(uint32_t base)
 {
+    seize_gate(0);
     hb_reset();
     search_release();
     REG32(L1C_RXDFE_DUMP_CTL + 0x00u) = 0u;

@@ -94,6 +94,16 @@
     "clock": { "zv902": 1, "zv300": 0 },
     "gfsk": { "zv902": 1, "zv300": 0 }
   },
+  "seize": {
+    "$comment": "The Goggles N3 zero-seize gate (design and stub words from OpenN3Display via analog-n3): a 48-byte stub at 0x73068000 in L1C2 RAM hooks the final IPC send (bl at 0x73052e1e, two words at 0x73052e1c/0x73052e20) and always forwards; when the uncached L1C DTCM flag (AP view 0x7124fff0) is 1 it also zeroes byte [r0+0x17] of the 0xc44b decode request, which stops the stock 6 ms receiver seizes, and it points the stock RXDFE DMA pointers at 0x73200000. Flag 0 during boot, tune and digital restore (stock pass-through). verify_word is the stock word at hook_at that is checked before patching; hook_ours are the two patched words. zv902: none (0).",
+    "enable": { "zv902": 0, "zv300": 1 },
+    "flag": { "zv902": 0, "zv300": 1898250224 },
+    "stub_at": { "zv902": 0, "zv300": 1929805824 },
+    "stub_words": { "zv902": [], "zv300": [3223648479, 268499164, 2307043673, 1129050700, 3506848410, 1975656960, 1640122884, 1648517634, 4159922818, 3204496873, 537198576, 1931476992] },
+    "hook_at": { "zv902": 0, "zv300": 1929719324 },
+    "hook_stock": { "zv902": [], "zv300": [4027074080] },
+    "hook_ours": { "zv902": [], "zv300": [4027926048, 2954229999] }
+  },
   "record": {
     "$comment": "DJI's recordings (record.c, movtime.c): DJI_nnnn.MOV in DCIM's folders on the SD card, as DJI's media service names them. After a recording of ours stops, its files get frame times that add up to the time it took: they are looked for until settle_ms after the stop, and one of fewer than min_frames frames, or whose frames do not last the time between the presses within slack_ms for a whole number of fields (frames lost), is left as it is.",
     "dcim": "/mnt/media_rw/sdcard0/DCIM",

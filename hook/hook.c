@@ -1268,15 +1268,15 @@ COLD static uint8_t *pk_buffers(uint32_t flags, uint32_t *cached)
  * that once in some 800 changes stalled the L1 core (12600 changes, no restart, 2026-12-12).
  * The external amplifiers (about 18 dB) are switched by a timed unit only: a window opened with them on
  * keeps them on, and the table alone covers 86 dB. */
-#define RF_BUS(i)        (0x52008800u + 0x800u * ((uint32_t)(i) >> 1))
-#define RF_BUS_WORD      0x14u          /* register << 8 | value */
-#define RF_BUS_GO        0x1cu
-#define RF_BUS_DONE      0x44u          /* bit 1: written */
-#define RF_BUS_ACK       0x50u
-#define RF_GAIN_REG(i)   (((i) & 1u) ? 0x2d00u : 0x2500u)
+#define RF_BUS(i)        (TG_GAIN_RF_BUS + TG_GAIN_RF_BUS_STRIDE * ((uint32_t)(i) >> 1))
+#define RF_BUS_WORD      TG_GAIN_RF_BUS_WORD   /* register << 8 | value */
+#define RF_BUS_GO        TG_GAIN_RF_BUS_GO
+#define RF_BUS_DONE      TG_GAIN_RF_BUS_DONE   /* bit 1: written */
+#define RF_BUS_ACK       TG_GAIN_RF_BUS_ACK
+#define RF_GAIN_REG(i)   (((i) & 1u) ? TG_GAIN_REG_ODD : TG_GAIN_REG_EVEN)
 /* What the L1 core last set: an antenna's gain byte in bits 17-24, the step asked for in 7-12, external amplifier in 6 */
-#define L1C_GAIN_WORD(i) (0x7126c028u + 4u * (i))
-#define L1C_GAIN_TABLE   0x7126c0e0u    /* points to the band's table in shared memory, a word a step */
+#define L1C_GAIN_WORD(i) (TG_GAIN_L1C_GAIN_WORD + 4u * (i))
+#define L1C_GAIN_TABLE   TG_GAIN_L1C_GAIN_TABLE   /* points to the band's table in shared memory, a word a step */
 #define FG_DB0           45             /* the highest step's gain in dB, with the external amplifier */
 #define FG_DB_MAX        36             /* more only amplifies noise (gain.h) */
 

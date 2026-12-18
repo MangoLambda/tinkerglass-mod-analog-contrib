@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#ifndef ANALOG_N3_FM8_DC_H
-#define ANALOG_N3_FM8_DC_H
+#ifndef ANALOG_N3_DC_H
+#define ANALOG_N3_DC_H
 
 #include <stddef.h>
+#include <stdint.h>
 #ifndef N3_CHORD_DCF
 #define N3_CHORD_DCF 0
 #endif
-#include "n3cp_ap.h"
+#define N3_DC_SEGS 40u
 #if N3_CHORD_DCF
 #include "n3_chord_dcf.h"
 #else
 #include "dcf.h"
 #endif
 
-struct n3_fm8_dc {
+struct n3_dc {
     int32_t q10[4];
     uint32_t ma[2];
 #if N3_CHORD_DCF
@@ -23,7 +24,7 @@ struct n3_fm8_dc {
 #endif
 };
 
-static inline void n3_fm8_dc_reset(struct n3_fm8_dc *s)
+static inline void n3_dc_reset(struct n3_dc *s)
 {
     for (unsigned i = 0; i < 4; i++) s->q10[i] = 0;
     s->ma[0] = s->ma[1] = 0;
@@ -35,15 +36,14 @@ static inline void n3_fm8_dc_reset(struct n3_fm8_dc *s)
 #endif
 }
 
-/* The CP expects a length and two packed centres per segment. A zero
- * second-lane offset selects single-antenna input. */
-static inline uint32_t n3_fm8_dc_frame(struct n3_fm8_dc *s, const uint32_t *src, uint32_t n,
+/* n samples as segments of a length and two packed centres. A zero second-lane offset selects single-antenna input. */
+static inline uint32_t n3_dc_frame(struct n3_dc *s, const uint32_t *src, uint32_t n,
                                        uint32_t ws, uint32_t boff, uint32_t seg[][3], uint32_t *ma)
 {
     uint32_t ns = 0;
     for (uint32_t off = 0; off < n; ns++) {
         const uint32_t *p = src + off * ws;
-        const int last = ns == N3CP_MAX_SEG - 1u;
+        const int last = ns == N3_DC_SEGS - 1u;
         uint32_t len = n - off;
         if (len > 504u && !last) len = 504u;
 #if N3_CHORD_DCF

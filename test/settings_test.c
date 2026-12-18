@@ -57,10 +57,6 @@ int main(void) {
     CHECK(s.channel_filter == 1 && s.steady_black == 1 && s.flywheel == 1 && s.hold_lost == 1 && s.weak_picture == 1);
     CHECK(s.hud_side == 3 && s.hud_vpos == 2 && s.hud_size == 1);
     CHECK(s.cp_offload == TG_CAPS_CP);
-    CHECK(!s.fm8_dropouts);
-    CHECK(from("fm8_dropouts=1\n").fm8_dropouts);
-    CHECK(!from("fm8_dropouts=0\n").fm8_dropouts);
-    CHECK(!from("fm8_dropouts=x\n").fm8_dropouts);
     s = from("cp_offload=0\n");
     CHECK(s.cp_offload == 0);
     s = from("record_fields=1\nbandwidth=20 MHz\nclick_filter=Off\ntemporal_filter=0\n");

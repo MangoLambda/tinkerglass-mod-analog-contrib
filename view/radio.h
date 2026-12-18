@@ -13,9 +13,14 @@
 #define RADIO_FRAME_MAX 32768u          /* four antennas (IQP_FMT_IQ8X4): 3966 samples (31 KiB: a frame of the radio pool's whole 32 KiB lost 78 %); half that took 7500 frames a second,
                                            and their overhead left the radio's core 22 % short at 20 MHz */
 #define RADIO_FRAME     8192u           /* header + samples, 0.53 ms; with half of it the goggles' cores are too busy to be on time */
+#if TG_CP_LAYOUT == 2            /* the Goggles N3: both antennas, combined by the radio, at its one rate */
+#define RADIO_FLAGS     (IQP_F_HOLD | IQP_F_BW(4) | IQP_F_FOUR | IQP_F_CP_OFFLOAD)
+#define RADIO_FLAGS_20  RADIO_FLAGS
+#else
 #define RADIO_FLAGS     (IQP_F_CACHED | IQP_F_HOLD | IQP_F_BW(4))
 /* 20 MHz: the ring has twice the words, every fourth is a sample's (iq_pack.h, hook.c) */
 #define RADIO_FLAGS_20  (IQP_F_CACHED | IQP_F_HOLD | IQP_F_BW(5) | IQP_F_STRIDE(4))
+#endif
 
 typedef struct {
     uint64_t t_us;                      /* when it had arrived */
@@ -31,13 +36,9 @@ typedef struct {
     uint32_t frames, overruns, restarts; int failed;
     /* from the radio's reports: samples lost to its ring and to its pauses, pauses, gain changes, the packer's
      * cycles, and how long the stream had been silent when it last broke */
-    uint64_t ring_lost, paused, pack_cycles, packed, usb_cycles, cp_cycles, copy_cycles;
-    uint64_t wait_ticks, ticks; uint32_t avail_max, cpt;
-    uint64_t fit_cycles, cp_wall, wait_cycles, spin_cycles, dma_bytes, dma_nsamp;
-    uint32_t dup2, probe_eq_e, probe_eq_o, probe_b_nz, probe_w[4];
-    uint32_t ch0_idx, ch0_tpl, ch0_steps, ch0_pk, ch0_pg, ch0_rb;
+    uint64_t ring_lost, paused, pack_cycles, packed, usb_cycles, cp_cycles;
+    uint32_t align, ch0_idx, ch0_tpl, ch0_steps, ch0_pk, ch0_pg, ch0_rb;       /* the Goggles N3's hook (struct iqp_stats) */
     int ch0_att_db10;
-    uint64_t chunks; uint64_t chunk_us;
     uint32_t pauses, gains, silent_ms;
 } radio_stats_t;
 

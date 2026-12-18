@@ -200,13 +200,6 @@
       "live": true,
       "help": "White and black dots of a weak signal. Single samples: a sample of frequency far from both neighbours is replaced. Phase impulses: a sample of phase thrown off and back goes midway; on recordings of a weak link about 2.5 dB better. Applies at once."
     },
-    "fm8_dropouts": {
-      "type": "bool",
-      "label": "N3 dropout filter",
-      "default": false,
-      "live": true,
-      "help": "Experimental. Conceals periodic black dashes in N3 FM8 video using nearby lines. Requires Sync flywheel. May soften moving detail."
-    },
     "channel_filter": {
       "type": "bool",
       "label": "Channel filter",

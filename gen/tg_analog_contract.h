@@ -83,19 +83,6 @@
 #define TG_CP_IDLE2_AT 0
 #define TG_CP_IDLE2_ORIG 0
 #define TG_CP_IDLE2_OURS 0
-#define TG_CP_CTRL_AP_MAGIC 64
-#define TG_CP_CTRL_REQ_SEQ 68
-#define TG_CP_CTRL_OP 72
-#define TG_CP_CTRL_FLAGS 76
-#define TG_CP_CTRL_SRC 80
-#define TG_CP_CTRL_DST 84
-#define TG_CP_CTRL_N_SAMPS 88
-#define TG_CP_CTRL_ACTIVE_HINT 96
-#define TG_CP_CTRL_N_SEG 0
-#define TG_CP_OP_RESET 1
-#define TG_CP_OP_MRC4 2
-#define TG_CP_OP_DEMOD_15M 0
-#define TG_CP_OP_7M_BW 0
 
 #define TG_GAIN_RF_BUS 1375766528
 #define TG_GAIN_RF_BUS_STRIDE 2048

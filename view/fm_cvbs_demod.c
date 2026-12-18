@@ -2494,61 +2494,33 @@ static void phase8_block(fm_cvbs_demod_t *d, const uint8_t *p, int n, const uint
     despike_q13(d, out, n, ahead);
 }
 
-/* Share the grouping and lookahead for phase and FM8. Calling the public phase
- * decoder once per temporary buffer hides the next sample at every CVBS_BLOCK
- * boundary and changes where the sync filter updates. */
-static inline int process_phase_bytes(fm_cvbs_demod_t *d, const uint8_t *src, uint32_t count, int fm8)
+int fm_cvbs_process_phase8(fm_cvbs_demod_t *d, const uint8_t *ph, uint32_t count)
 {
     int fields = 0;
+    /* phase impulses judge a group's last sample by the one after it: a group waits for that sample */
     const uint32_t keep = d->despike == CVBS_CLICK_IMPULSES ? 1u : 0u;
-    /* The last phase accepted by the decoder is the only accumulator needed.
-     * A skip discards pending input, so it must also discard its phase changes. */
-    uint8_t acc = d->ph_pend_n ? d->ph_pend[d->ph_pend_n - 1] : d->ph_prev;
-    uint8_t phase[CVBS_BLOCK];
 
+    /* Samples left over from the previous call are completed to a group of 16 first */
     if (d->ph_pend_n > 0) {
         while (d->ph_pend_n < 16 && count > 0u) {
-            acc = fm8 ? (uint8_t)(acc + *src) : *src;
-            d->ph_pend[d->ph_pend_n++] = acc;
-            src++;
+            d->ph_pend[d->ph_pend_n++] = *ph++;
             count--;
         }
         if (d->ph_pend_n < 16 || (keep && count == 0u)) return 0;
-        const uint8_t next = count ? (fm8 ? (uint8_t)(acc + *src) : *src) : 0;
-        phase8_block(d, d->ph_pend, 16, count ? &next : NULL, d->vbuf + d->vb_len);
+        phase8_block(d, d->ph_pend, 16, count ? ph : NULL, d->vbuf + d->vb_len);
         d->ph_pend_n = 0;
         fields += process_block(d, 16);
     }
     while (count >= 16u + keep) {
         uint32_t n = (count - keep) & ~15u;
         if (n > (uint32_t)CVBS_BLOCK) n = (uint32_t)CVBS_BLOCK;
-        if (fm8) {
-            for (uint32_t i = 0; i < n; i++) {
-                acc = (uint8_t)(acc + src[i]);
-                phase[i] = acc;
-            }
-        }
-        const uint8_t next = count > n ? (fm8 ? (uint8_t)(acc + src[n]) : src[n]) : 0;
-        phase8_block(d, fm8 ? phase : src, (int)n, count > n ? &next : NULL, d->vbuf + d->vb_len);
+        phase8_block(d, ph, (int)n, count > n ? ph + n : NULL, d->vbuf + d->vb_len);
         fields += process_block(d, (int)n);
-        src += n;
+        ph    += n;
         count -= n;
     }
-    for (; count > 0u; count--, src++) {
-        acc = fm8 ? (uint8_t)(acc + *src) : *src;
-        d->ph_pend[d->ph_pend_n++] = acc;
-    }
+    for (; count > 0u; count--) d->ph_pend[d->ph_pend_n++] = *ph++;
     return fields;
-}
-
-int fm_cvbs_process_phase8(fm_cvbs_demod_t *d, const uint8_t *ph, uint32_t count)
-{
-    return process_phase_bytes(d, ph, count, 0);
-}
-
-int fm_cvbs_process_fm8(fm_cvbs_demod_t *d, const uint8_t *fm, uint32_t count)
-{
-    return process_phase_bytes(d, fm, count, 1);
 }
 
 int fm_cvbs_skip(fm_cvbs_demod_t *d, uint32_t count)

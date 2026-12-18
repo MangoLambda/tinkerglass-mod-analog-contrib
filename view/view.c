@@ -47,7 +47,6 @@
 #include "service.h"
 #include "trim.h"
 #include "video.h"
-#include "dropout.h"
 #include "tg_contract.h"
 
 
@@ -398,8 +397,8 @@ static int g_good, g_bad, g_chase = 1;
 static uint64_t g_kept;                 /* the decoder's lines at the last field's end, those on time at bit 32; atomic, for the HUD */
 static unsigned g_fields, g_synced;     /* since the start */
 
-static void noise(const uint8_t *ph, int n, int fm8) {
-    V.jumps += sample_noise(ph, n, fm8); V.steps += (unsigned)n;
+static void noise(const uint8_t *ph, int n) {
+    V.jumps += noise_steps(ph, n); V.steps += (unsigned)n;
 }
 static uint64_t g_jumps, g_steps;       /* since the start, as g_fields */
 static unsigned g_lines;
@@ -445,7 +444,7 @@ static unsigned g_pairs[2];             /* two-antenna frames with one antenna, 
 static double g_antp[4];                /* all four combined: each antenna's power, summed over frames */
 static float g_antnow[4];               /* the same, smoothed (70 ms), for the HUD; atomic */
 #define BLOCKS 128u
-typedef struct { uint64_t t_us; double ideal; uint32_t lost, epoch, pos, run; int n, ant, gain, led; uint8_t fm8; uint8_t ph[OFFSET_BLOCK]; } block_t;
+typedef struct { uint64_t t_us; double ideal; uint32_t lost, epoch, pos, run; int n, ant, gain, led; uint8_t ph[OFFSET_BLOCK]; } block_t;
 static struct {
     pthread_mutex_t mu; pthread_cond_t cv;
     block_t b[BLOCKS];
@@ -471,37 +470,23 @@ static void offset_doubt(void) {
 static uint32_t g_epoch;
 
 static void block_done(block_t *b, uint64_t t_us) {
+    /* The radio's own small steps hardly move the offset (0.5 to 3.5 % over 40 dB, 2026-12-12), and learning it again at each
+     * of them would leave it unsettled */
+    static int at;
+    if (b->epoch != g_epoch && (!b->led || abs(b->gain - at) >= 6)) { at = b->gain; offset_regain(); }
+    g_epoch = b->epoch;
+    const uint64_t t0 = now_us();
+    float d[2];
+    const int sure = g_file || __atomic_load_n(&g_good, __ATOMIC_RELAXED) >= SURE_AFTER;
     static antenna_join_t join;
-    const uint64_t t0 = b->fm8 ? 0 : now_us();
-    int change = 0;
-    float power = 0;
-    /* FM8 is already differentiated. A phase rotation would shift the entire
-     * video's level. Discard phase history before returning to phase input. */
-    if (b->fm8) {
-        join = (antenna_join_t){ .ant = -1 };
-    } else {
-        /* The radio's own small steps hardly move the offset (0.5 to 3.5 % over 40 dB, 2026-12-12), and learning it again at each
-         * of them would leave it unsettled */
-        static int at;
-        if (b->epoch != g_epoch && (!b->led || abs(b->gain - at) >= 6)) { at = b->gain; offset_regain(); }
-        g_epoch = b->epoch;
-        float d[2];
-        const int sure = g_file || __atomic_load_n(&g_good, __ATOMIC_RELAXED) >= SURE_AFTER;
-        if (join.ant < 0) {
-            for (int a = 0; a < 4; a++) offset_forget(a);
-            join.ant = b->ant;
-        }
-        change = b->ant != join.ant;
-        offset_remove(b->ph, b->n, b->ant, sure, d);
-        offset_doubt();
-        antenna_join(&join, b->ph, b->n, b->ant, !b->lost);
-        power = d[0] * d[0] + d[1] * d[1];
-    }
+    const int change = b->ant != join.ant;
+    offset_remove(b->ph, b->n, b->ant, sure, d);
+    offset_doubt();
+    antenna_join(&join, b->ph, b->n, b->ant, !b->lost);
+    const float a = sqrtf(d[0] * d[0] + d[1] * d[1]);
     b->t_us = t_us;
     pthread_mutex_lock(&C.mu);
-    if (!b->fm8) {
-        C.busy += now_us() - t0; C.sum += power; C.count++; C.ant[b->ant]++; C.changes += (unsigned)change;
-    }
+    C.busy += now_us() - t0; C.sum += (double)(a * a); C.count++; C.ant[b->ant]++; C.changes += (unsigned)change;
     C.wr++;
     pthread_cond_broadcast(&C.cv);
     while (C.wr - C.rd >= BLOCKS && !C.end) pthread_cond_wait(&C.cv, &C.mu);
@@ -564,7 +549,6 @@ static void clean(const radio_frame_t *r) {
     block_t *b = &C.b[C.wr % BLOCKS];
     b->n = r->u.h.n; b->ant = (int)IQP_FMT_ANT(r->u.h.fmt); b->lost = lost; b->epoch = r->gain_epoch; b->ideal = skew_ideal(&g_skew);
     b->gain = r->gain; b->led = r->led; b->pos = r->pos; b->run = r->run;
-    b->fm8 = (uint8_t)((r->u.h.fmt & IQP_FMT_MASK) == IQP_FMT_FM8);
     lost = 0;
     if ((r->u.h.fmt & IQP_FMT_MASK) == IQP_FMT_IQ44) {
         if (!iq44[0]) iqp_build_iq44_lut(iq44);
@@ -624,14 +608,10 @@ static void fields_tell(const block_t *b, uint32_t end) {
 }
 
 #define PIECE 2048u                     /* samples: the scaler gets new lines this often, 2 at a time */
-static void decode(block_t *b, int compensate) {
-    static dropout_t dropout;
-    _Static_assert(PIECE <= DROPOUT_PIECE_MAX, "dropout history requires small decoder pieces");
-    const int active = b->fm8 && compensate && D.flywheel && RADIO_RATE == DROPOUT_RATE;
-    dropout_begin(&dropout, b->run, b->lost != 0, active);
+static void decode(const block_t *b) {
     const uint64_t t0 = now_us();
-    uint8_t *ph = b->ph;
-    noise(ph, b->n, b->fm8);
+    const uint8_t *ph = b->ph;
+    noise(ph, b->n);
     K.samples += b->lost;
     const int gone = b->lost ? fm_cvbs_skip(&D, b->lost) : 0;
     if (gone > 1) V.parity.n += (unsigned)(gone - 1);  /* parity_next tells the fields apart by counting them */
@@ -640,8 +620,7 @@ static void decode(block_t *b, int compensate) {
      * not started to draw the next one over it. */
     for (unsigned n = (unsigned)b->n, k; n; n -= k, ph += k) {
         k = n < PIECE ? n : PIECE;
-        if (active) dropout_piece(&dropout, ph, k, D.hsync_locked ? D.out_h : 0, D.p_est);
-        const int ends = (b->fm8 ? fm_cvbs_process_fm8(&D, ph, k) : fm_cvbs_process_phase8(&D, ph, k)) > 0;
+        const int ends = fm_cvbs_process_phase8(&D, ph, k) > 0;
         V.sent = b->ideal - (n - k + (unsigned)D.ph_pend_n + D.vb_len - (double)D.line_start) * 1e6 / RADIO_RATE;
         if (ends) { field_end(b->t_us); field_begin(); fields_tell(b, b->pos + (unsigned)b->n - (n - k)); }
         else field_grow(D.cur_line - (D.out_h == 288 ? 23 : 20));
@@ -690,10 +669,7 @@ static struct { uint32_t min, max, n; uint64_t sum; } g_level;     /* the frames
 static void flight_log(const char *f, ...);
 static void gain_follow(const radio_frame_t *r) {
     const struct iqp_frame_hdr *h = &r->u.h;
-#if TG_TUNE_LAYOUT == 2
-    /* CH0 is controlled in the FM8 hook. The generic gain command drives CH1. */
-    if ((h->fmt & IQP_FMT_MASK) == IQP_FMT_FM8) return;
-#endif
+    if (TG_GAIN_LAYOUT == 2) return;    /* the Goggles N3's hook sets CH0's, the antennas'. The gain command drives CH1 */
     static int waited;
     if (r->led) {
         g_gain = r->gain;
@@ -935,35 +911,18 @@ static void flight_report(int mhz, uint64_t t, uint64_t start) {
         if (lk.weak) snprintf(share + w, sizeof share - w, " (%+.1f in %u%% under %d dB)", lk.weak_db / lk.weak * HB_SIDES, lk.weak * 100 / looks, WEAK_DB);
     }
     single0 += one; pair0 += two;
-#if TG_TUNE_LAYOUT == 2
-    const double dsamp = r.packed > r0.packed ? (double)(r.packed - r0.packed) : 0;
-    flight_log("t=%.0f %d MHz bw=%s fields/s=%.1f frames/s=%.1f synced=%u%% noise=%.1f%% weak=%d signal_db=%d gain=%d | lost: decoder %.2f%% ring %.2f%% "
-               "pauses %u (%.0f ms) | gain changes %u, restarts %u | hook %.1f cycles/sample (cp %.1f wall %.1f copy %.1f usb %.1f fit %.1f wait %.1f spin %.1f dma %.3f) waits/s=%.0f avail_max=%u ticks=%.0f cpt=%u chunks/s=%.2f ms/chunk=%.0f | pairs %u%% dup2=%x eq=%u/%u/%u w=%08x,%08x imm=%u/%u | ch0=%u/%x steps=%u pk=%u pg=%x rb=%04x |%s",
-               (t - start) / 1e6, mhz, (g_flags & IQP_F_BW(15)) == IQP_F_BW(5) ? "20" : "10", f / s, (r.frames - r0.frames) / s, f ? (V.synced - synced0) * 100 / f : 0,
-               g_steps - steps0 ? (g_jumps - jumps0) * 100.0 / (g_steps - steps0) : 0, D.wk, signal_db(pk, pk_gain), pk_gain,
-               (g_lost - lost0) * 100.0 / rate, (r.ring_lost - r0.ring_lost) * 100.0 / rate, r.pauses - r0.pauses, (r.paused - r0.paused) * 1000.0 / RADIO_RATE,
-               r.gains - r0.gains, r.restarts - r0.restarts,
-               dsamp ? (double)(r.pack_cycles - r0.pack_cycles) / dsamp : 0,
-               dsamp ? (double)(r.cp_cycles - r0.cp_cycles) / dsamp : 0,
-               dsamp ? (double)(r.cp_wall - r0.cp_wall) / dsamp : 0,
-               dsamp ? (double)(r.copy_cycles - r0.copy_cycles) / dsamp : 0,
-               dsamp ? (double)(r.usb_cycles - r0.usb_cycles) / dsamp : 0,
-               dsamp ? (double)(r.fit_cycles - r0.fit_cycles) / dsamp : 0,
-               dsamp ? (double)(r.wait_cycles - r0.wait_cycles) / dsamp : 0,
-               dsamp ? (double)(r.spin_cycles - r0.spin_cycles) / dsamp : 0,
-               (r.dma_nsamp > r0.dma_nsamp) ? (double)(r.dma_bytes - r0.dma_bytes) / (double)(r.dma_nsamp - r0.dma_nsamp) : 0,
-               (r.wait_ticks - r0.wait_ticks) / s, r.avail_max, (r.ticks - r0.ticks) / s, r.cpt,
-               (r.chunks - r0.chunks) / s, r.chunks > r0.chunks ? (double)(r.chunk_us - r0.chunk_us) / 1e3 / (double)(r.chunks - r0.chunks) : 0,
-               one + two ? two * 100u / (one + two) : 0u, r.dup2, r.probe_eq_e, r.probe_eq_o, r.probe_b_nz, r.probe_w[0], r.probe_w[1], r.probe_w[2], r.probe_w[3], r.ch0_idx, r.ch0_tpl, r.ch0_steps, r.ch0_pk, r.ch0_pg, r.ch0_rb, share);
-#else
+    char n3[128] = "";
+#if TG_CP_LAYOUT == 2
+    snprintf(n3, sizeof n3, " | cp %.1f, align %x | ch0=%u/%x steps=%u level=%u pg=%x rb=%04x", r.packed > r0.packed ? (double)(r.cp_cycles - r0.cp_cycles) / (r.packed - r0.packed) : 0,
+             r.align, r.ch0_idx, r.ch0_tpl, r.ch0_steps, r.ch0_pk, r.ch0_pg, r.ch0_rb);
+#endif
     flight_log("t=%.0f %d MHz bw=%s fields/s=%.1f synced=%u%% noise=%.1f%% weak=%d signal_db=%d gain=%d | lost: decoder %.2f%% ring %.2f%% "
-               "pauses %u (%.0f ms) | gain changes %u, restarts %u | hook %.1f cycles/sample, usb %.1f | pairs %u%%%s",
+               "pauses %u (%.0f ms) | gain changes %u, restarts %u | hook %.1f cycles/sample, usb %.1f | pairs %u%%%s%s",
                (t - start) / 1e6, mhz, (g_flags & IQP_F_BW(15)) == IQP_F_BW(5) ? "20" : "10", f / s, f ? (V.synced - synced0) * 100 / f : 0,
                g_steps - steps0 ? (g_jumps - jumps0) * 100.0 / (g_steps - steps0) : 0, D.wk, signal_db(pk, pk_gain), pk_gain,
                (g_lost - lost0) * 100.0 / rate, (r.ring_lost - r0.ring_lost) * 100.0 / rate, r.pauses - r0.pauses, (r.paused - r0.paused) * 1000.0 / RADIO_RATE,
                r.gains - r0.gains, r.restarts - r0.restarts, r.packed - r0.packed ? (double)(r.pack_cycles - r0.pack_cycles) / (r.packed - r0.packed) : 0,
-               r.packed - r0.packed ? (double)(r.usb_cycles - r0.usb_cycles) / (r.packed - r0.packed) : 0, one + two ? two * 100u / (one + two) : 0u, share);
-#endif
+               r.packed - r0.packed ? (double)(r.usb_cycles - r0.usb_cycles) / (r.packed - r0.packed) : 0, one + two ? two * 100u / (one + two) : 0u, n3, share);
     last = t; lost0 = g_lost; jumps0 = g_jumps; steps0 = g_steps; fields0 = V.fields; synced0 = V.synced; r0 = r;
 }
 
@@ -1042,7 +1001,6 @@ int main(int argc, char **argv) {
         flags = (set.wide ? RADIO_FLAGS_20 : RADIO_FLAGS)
               | (set.combine == 2 ? IQP_F_FOUR : set.combine ? IQP_F_COMBINE : 0u)
               | (set.combine == 2 && set.cp_offload ? IQP_F_CP_OFFLOAD : 0u)
-              | (TG_TUNE_LAYOUT == 2 && set.combine <= 1 && set.cp_offload ? IQP_F_CP_FM : 0u)
               | (fast ? IQP_F_FAST_GAIN : 0u);
     }
     __atomic_store_n(&g_mrc4_dc, (flags & IQP_F_BW(15)) == IQP_F_BW(5) ? 3 : 2, __ATOMIC_RELAXED);
@@ -1050,7 +1008,7 @@ int main(int argc, char **argv) {
     if (!file && g_status) hud_start(hud_sample, TG_PATH_CONFIG "/" SETTINGS_FILE);   /* before first_in_line: not real-time */
     if (!file && g_status) flight_log("picture starts: %s, %d MHz, %s MHz wide, gain %d, %s", g_name, mhz, (flags & IQP_F_BW(15)) == IQP_F_BW(5) ? "20" : "10", g_gain, shape_name(set.shape));
     if (!file && g_status && (flags & (IQP_F_COMBINE | IQP_F_FOUR)))
-        flight_log("antennas: %s combined%s", (flags & IQP_F_FOUR) ? "all four" : "the best two",
+        flight_log("antennas: %s combined%s", (flags & IQP_F_FOUR) ? TG_ANTS_COUNT == 2 ? "both" : "all four" : "the best two",
                    (flags & IQP_F_CP_OFFLOAD) ? " (CP offload)" : "");
     if (!file && radio_start(antennas, flags) < 0) goto out;
     if (!file) {
@@ -1084,7 +1042,7 @@ int main(int argc, char **argv) {
         const int have = C.wr != C.rd, end = C.end;
         pthread_mutex_unlock(&C.mu);
         if (have) {
-            decode(&C.b[C.rd % BLOCKS], set.fm8_dropouts);
+            decode(&C.b[C.rd % BLOCKS]);
             pthread_mutex_lock(&C.mu);
             C.rd++;
             pthread_cond_broadcast(&C.cv);

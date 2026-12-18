@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/* Ported from analog-n3 sdr/s2_dcf.h (branch n3/zero-seize 4a5f3be, TamairNV, GPL-3.0-or-later; combined under AGPLv3 section 13). Circle-fit DC tracker per <=504-sample segment for the N3 CP FM8 stream; includes the 1 ms blanking-pulse handling. */
+/* Ported from analog-n3 sdr/s2_dcf.h (branch n3/zero-seize 4a5f3be, TamairNV, GPL-3.0-or-later; combined under AGPLv3 section 13). Circle-fit DC tracker per <=504-sample segment for the Goggles N3 (n3_dc.h); includes the 1 ms blanking-pulse handling. */
 #ifndef S2_DCF_H
 #define S2_DCF_H
 #include <stdint.h>

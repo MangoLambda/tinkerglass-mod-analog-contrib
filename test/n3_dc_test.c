@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <string.h>
-#include "../hook/n3_fm8_dc.h"
+#include "../hook/n3_dc.h"
 #include "n3_dcf_fixture.h"
 
 #define FRAME 7680u
-_Static_assert(N % FRAME == 0, "fixture must contain whole FM8 frames");
+_Static_assert(N % FRAME == 0, "fixture must contain whole frames");
 
 static double replay(uint32_t ws, uint32_t boff)
 {
-    struct n3_fm8_dc state;
+    struct n3_dc state;
     memset(&state, 0x55, sizeof state);
-    n3_fm8_dc_reset(&state);
+    n3_dc_reset(&state);
     uint32_t count = 0, distinct = 0;
     for (uint32_t base = 0; base < N; base += FRAME) {
-        uint32_t seg[N3CP_MAX_SEG][3], ma;
-        const uint32_t ns = n3_fm8_dc_frame(&state, src + base * ws, FRAME, ws, boff, seg, &ma);
-        CHECK(ns > 0 && ns <= N3CP_MAX_SEG, "bad segment count %u", ns);
+        uint32_t seg[N3_DC_SEGS][3], ma;
+        const uint32_t ns = n3_dc_frame(&state, src + base * ws, FRAME, ws, boff, seg, &ma);
+        CHECK(ns > 0 && ns <= N3_DC_SEGS, "bad segment count %u", ns);
         CHECK((ma >> 16) != 0 && ((ma & 0xffffu) != 0) == (boff != 0), "bad envelope %08x", ma);
         uint32_t off = 0;
         for (uint32_t j = 0; j < ns; j++) {

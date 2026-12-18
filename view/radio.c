@@ -49,7 +49,6 @@ static struct {
     pthread_mutex_t mu; pthread_cond_t cv;
     radio_frame_t *ring; unsigned wr, rd;
     int gain_want, gain_now, gain_ok;
-    uint64_t chunk_t0;
     uint32_t epoch, epoch_wait;         /* radio_frame_t.gain_epoch; frames until it counts the last change */
     int gain_in;                        /* radio_frame_t.gain */
     int hasty;                          /* only looking: the stock firmware never answers */
@@ -392,7 +391,6 @@ static int take_frame(unsigned bytes) {
 static int chunk(const req_t *q, const req_t *next) {
     rsp_t r;
     struct iqp_stats st;
-    R.chunk_t0 = now_us();
     if (read_exact(&r, sizeof r) < 0 || r.magic != MAGIC || r.cmd != CMD_IQ_STREAM_PACKED) return -1;
     const unsigned f = IQP_STATUS_FMT(r.status), n = IQP_STATUS_N(r.status);
     const unsigned bytes = (f == IQP_FMT_IQ8X4 ? n * 8u : f == IQP_FMT_PH8X2 ? n * 2u + IQP_PH8X2_PRELUDE :
@@ -406,22 +404,11 @@ static int chunk(const req_t *q, const req_t *next) {
     R.st.ring_lost += st.lost; R.st.paused += st.paused; R.st.pauses += st.pauses;
     R.st.pack_cycles += (uint64_t)st.pack_cycles_hi << 32 | st.pack_cycles_lo; R.st.packed += st.samples; R.st.usb_cycles += (uint64_t)st.usb_cycles_hi << 32 | st.usb_cycles_lo;
 #if TG_CP_LAYOUT == 2
-    R.st.cp_cycles += (uint64_t)st.cp_cycles_hi << 32 | st.cp_cycles_lo; R.st.copy_cycles += (uint64_t)st.copy_cycles_hi << 32 | st.copy_cycles_lo;
-    R.st.wait_ticks += st.wait_ticks; if (st.avail_max > R.st.avail_max) R.st.avail_max = st.avail_max;
-    R.st.fit_cycles += (uint64_t)st.fit_cycles_hi << 32 | st.fit_cycles_lo;
-    R.st.cp_wall += (uint64_t)st.cp_wall_hi << 32 | st.cp_wall_lo;
-    R.st.wait_cycles += (uint64_t)st.wait_hi << 32 | st.wait_lo;
-    R.st.spin_cycles += (uint64_t)st.spin_hi << 32 | st.spin_lo;
-    R.st.dma_bytes += (uint64_t)st.dma_bytes_hi << 32 | st.dma_bytes_lo;
-    R.st.dma_nsamp += st.dma_nsamp;
-    R.st.dup2 = st.dup2; R.st.probe_eq_e = st.probe_eq_e; R.st.probe_eq_o = st.probe_eq_o; R.st.probe_b_nz = st.probe_b_nz;
-    for (int k = 0; k < 4; k++) R.st.probe_w[k] = st.probe_w[k];
+    R.st.cp_cycles += (uint64_t)st.cp_cycles_hi << 32 | st.cp_cycles_lo; R.st.align = st.align;
     R.st.ch0_idx = st.ch0_idx; R.st.ch0_tpl = st.ch0_tpl; R.st.ch0_steps = st.ch0_steps; R.st.ch0_pk = st.ch0_pk; R.st.ch0_pg = st.ch0_pg; R.st.ch0_rb = st.ch0_rb; R.st.ch0_att_db10 = st.ch0_att_db10;
 #endif
-    R.st.ticks += st.ticks; R.st.cpt = st.cycles_per_tick;
     pthread_mutex_unlock(&R.mu);
     R.good_us = now_us();
-    pthread_mutex_lock(&R.mu); R.st.chunks++; R.st.chunk_us += R.good_us - R.chunk_t0; pthread_mutex_unlock(&R.mu);
     return 0;
 }
 
@@ -577,8 +564,7 @@ void radio_fields(uint32_t run, uint32_t at, uint32_t len16) {
 /* A request with what is known of the fields now */
 static req_t with_fields(req_t q) {
 #if TG_TUNE_LAYOUT == 2
-    if ((q.a[3] & IQP_F_CP_FM) &&
-        n3_agc_locked(__atomic_load_n(&last_clear_us, __ATOMIC_RELAXED), now_us()))
+    if (n3_agc_locked(__atomic_load_n(&last_clear_us, __ATOMIC_RELAXED), now_us()))
         q.a[3] |= IQP_F_N3_LOCKED;
 #endif
     pthread_mutex_lock(&R.mu);
@@ -657,14 +643,12 @@ static void *reader(void *arg) {
 int radio_start(int antennas, uint32_t flags) {
     /* IQP_FMT_PH8X2, IQP_FMT_IQ8_MRC4: 2 bytes a sample in frames (and transfers) twice as long: as many samples a frame, so the hook's cost
      * per frame stays spread as thin (raw frames of a quarter of the samples took it to 50 core cycles a sample) */
-    const int cp_fm = TG_TUNE_LAYOUT == 2 && (flags & IQP_F_CP_FM);
-    const int cp = TG_CAPS_CP && !cp_fm && (flags & IQP_F_CP_OFFLOAD) && (flags & IQP_F_FOUR) && antennas == RADIO_ALL;
-    const int four = !cp && !cp_fm && (flags & IQP_F_FOUR) && antennas == RADIO_ALL;
-    const int raw = four || (!cp_fm && (flags & IQP_F_COMBINE) && antennas == RADIO_ALL);
+    const int cp = TG_CAPS_CP && (flags & IQP_F_CP_OFFLOAD) && (flags & IQP_F_FOUR) && antennas == RADIO_ALL;
+    const int four = !cp && (flags & IQP_F_FOUR) && antennas == RADIO_ALL;
+    const int raw = four || ((flags & IQP_F_COMBINE) && antennas == RADIO_ALL);
     const unsigned hdr = (unsigned)sizeof(struct iqp_frame_hdr);
-    R.urb = cp_fm ? RADIO_FRAME : four ? RADIO_FRAME_MAX : raw || cp ? RADIO_FRAME_2 : RADIO_FRAME;
+    R.urb = four ? RADIO_FRAME_MAX : raw || cp ? RADIO_FRAME_2 : RADIO_FRAME;
     R.first = (req_t){ MAGIC, CMD_IQ_STREAM_PACKED, { CHUNK, (uint32_t)antennas,
-        cp_fm ? RADIO_FRAME - hdr :
         four ? (RADIO_FRAME_MAX - 1024u - hdr) / 8u : cp ? (RADIO_FRAME_2 - hdr - IQP_IQ8_MRC4_PRELUDE) / 2u :
         raw ? (RADIO_FRAME_2 - hdr - IQP_PH8X2_PRELUDE) / 2u : RADIO_FRAME - hdr, flags | IQP_F_KEEP } };
     __atomic_store_n(&R.stop, 0, __ATOMIC_RELEASE); R.wr = R.rd = 0; R.carry = 0;

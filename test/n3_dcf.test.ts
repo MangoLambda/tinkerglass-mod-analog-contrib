@@ -16,7 +16,7 @@ function run(name: string, ...flags: string[]) {
 linuxC.test("N3 DC tracker handles negative offsets and blanking pulses", () => run("n3_dcf"));
 linuxC.test("N3 chord fit handles fades, sync and dual input", () => run("n3_chord_dcf"));
 for (const mode of [0, 1]) {
-  linuxC.test(`N3 FM8 describes every sample in both ring layouts (chord=${mode})`, () => {
-    run("n3_fm8_dc", "-DN3_CHORD_DCF=" + mode);
+  linuxC.test(`N3 segments describe every sample in both ring layouts (chord=${mode})`, () => {
+    run("n3_dc", "-DN3_CHORD_DCF=" + mode);
   });
 }

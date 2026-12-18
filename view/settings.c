@@ -28,7 +28,6 @@ void settings_read(const char *path, analog_settings_t *s) {
     s->wide = TG_TUNE_WIDE_DEFAULT;
     s->combine = TG_ANTS_DEFAULT;
     s->shape = PIC_SHAPE_43;
-    s->fm8_dropouts = 0;
     s->click_filter = 2;
     s->temporal = 1;
     s->channel_filter = 1;
@@ -53,7 +52,6 @@ void settings_read(const char *path, analog_settings_t *s) {
         if (!strcmp(line, "antennas"))
             s->combine = !strncmp(v, "All", 3) ? TG_ANTS_ALL : !strncmp(v, "Two", 3) ? 1 : !strncmp(v, "Best", 4) ? 0 : s->combine;
         if (!strcmp(line, "picture_shape")) s->shape = !strcmp(v, "16:9") ? PIC_SHAPE_169 : !strcmp(v, "Native 2x") ? PIC_SHAPE_2X : !strcmp(v, "4:3") ? PIC_SHAPE_43 : s->shape;
-        if (!strcmp(line, "fm8_dropouts")) s->fm8_dropouts = on(v, 0);
         if (!strcmp(line, "click_filter")) s->click_filter = click_choice(v, 2);
         if (!strcmp(line, "channel_filter")) s->channel_filter = on(v, 1);
         if (!strcmp(line, "steady_black")) s->steady_black = on(v, 1);

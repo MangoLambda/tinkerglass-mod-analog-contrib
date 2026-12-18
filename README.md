@@ -14,7 +14,8 @@ nothing. Tested with one NTSC transmitter, on the bench and in flight. What was 
 ## Using it
 
 1. Middle button > **Status** > **Switch** > **ANALOG**. If a channel is remembered it tunes straight to it; on the first
-   entry it opens the channel matrix right away (no forced scan) so you can pick any channel or press **Search**.
+   entry the matrix opens on **R1 (5658 MHz)**. Press **OK** to tune or move to another channel.
+   **Up → OK** opens search options without scanning. Once a channel is saved, that shortcut returns to quick tuning.
 2. Another channel, or a new search: **More > tinkerglass > Mods > Analog FPV > Band and channel** (the page's first row).
    The left rail switches between **Matrix** (default: 5x8 Band × Channel grid starting on your last channel, with a top
    **last** quick-tune bar and a **Main 5 / More 5** band pager), **Detected** (hits from the last scan, strongest first),

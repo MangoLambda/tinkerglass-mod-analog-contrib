@@ -298,7 +298,14 @@ static int submit_in(unsigned i) {
     return 0;
 }
 
+#if TG_TUNE_LAYOUT == 2
+/* Frames that ask() came across while it looked for its own transfer: reap() hands them out first, in their order */
+static struct { struct usbdevfs_urb *u[URBS]; unsigned wr, rd; } g_early;
+#endif
 static struct usbdevfs_urb *reap(int ms) {
+#if TG_TUNE_LAYOUT == 2
+    if (g_early.rd != g_early.wr) { R.queued--; return g_early.u[g_early.rd++ % URBS]; }
+#endif
     for (;;) {
         struct usbdevfs_urb *u = NULL;
         if (ioctl(R.fd, USBDEVFS_REAPURBNDELAY, &u) == 0) {
@@ -319,10 +326,10 @@ static void queue_stop(void) {
 
 static int ask(const req_t *q) {
 #if TG_TUNE_LAYOUT == 2
-    if (R.out_busy) {
-        /* the previous request's OUT transfer may have completed without its event reaped yet */
-        struct usbdevfs_urb *u = NULL;
-        if (ioctl(R.fd, USBDEVFS_REAPURBNDELAY, &u) == 0 && u == &g_out) R.out_busy = 0;
+    /* the previous request may have gone out without its event being read yet */
+    for (struct usbdevfs_urb *u = NULL; R.out_busy && ioctl(R.fd, USBDEVFS_REAPURBNDELAY, &u) == 0; ) {
+        if (u == &g_out) R.out_busy = 0;
+        else g_early.u[g_early.wr++ % URBS] = u;        /* at most the URBS that are queued */
     }
 #endif
     if (R.out_busy) return -1;
@@ -590,6 +597,9 @@ void radio_gain_again(int db) {
 
 static int stream(void) {
     R.head = R.off = R.len = 0; R.pos = 0; R.run++; R.have = R.queued = R.out_busy = 0;
+#if TG_TUNE_LAYOUT == 2
+    g_early.wr = g_early.rd = 0;
+#endif
     for (unsigned i = 0; i < URBS; i++) if (submit_in(i) < 0) return -1;
     req_t q = R.first, more = R.first, last = R.first;
     more.a[3] |= IQP_F_CONTINUE;

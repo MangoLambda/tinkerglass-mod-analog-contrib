@@ -308,7 +308,11 @@ static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t c
     uint32_t start = 0;
     int known = word_at(tty, START_SLOT, &start) == 0 && start == START_WORD;
     for (size_t i = 0; known && i < BANDS; i++)
-        if (BAND_STOCK[i] && !word_is(tty, BAND_ADDR[i], BAND_STOCK[i])) known = 0;
+    {
+        uint32_t v = 0;
+        if (BAND_STOCK[i]) known = word_is(tty, BAND_ADDR[i], BAND_STOCK[i]);
+        else if ((known = word_at(tty, BAND_ADDR[i], &v) == 0)) fprintf(stderr, "radio: band word 0x%x was 0x%08x (not in the contract yet)\n", BAND_ADDR[i], v);
+    }
     if (!known) { fail("unknown firmware (0x%x = 0x%08x), leaving it alone", START_SLOT, start); goto out; }
     if (fb_send(fd, NULL, hook, n) < 0) goto out;
     if (console(tty, o, sizeof o, "mc 0x%x 0x%x 0x%x", DOWNLOAD, HOOK_AT, (unsigned)(n + 0xfff) & ~0xfffu) < 0) goto out;

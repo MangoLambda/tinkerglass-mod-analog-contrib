@@ -938,7 +938,7 @@ static void flight_report(int mhz, uint64_t t, uint64_t start) {
 #if TG_TUNE_LAYOUT == 2
     const double dsamp = r.packed > r0.packed ? (double)(r.packed - r0.packed) : 0;
     flight_log("t=%.0f %d MHz bw=%s fields/s=%.1f frames/s=%.1f synced=%u%% noise=%.1f%% weak=%d signal_db=%d gain=%d | lost: decoder %.2f%% ring %.2f%% "
-               "pauses %u (%.0f ms) | gain changes %u, restarts %u | hook %.1f cycles/sample (cp %.1f wall %.1f copy %.1f usb %.1f fit %.1f wait %.1f spin %.1f dma %.3f) waits/s=%.0f avail_max=%u ticks=%.0f cpt=%u chunks/s=%.2f ms/chunk=%.0f | pairs %u%% dup2=%u eq=%u/%u/%u w=%08x,%08x imm=%u/%u | ch0=%u/%x steps=%u pk=%u pg=%x rb=%04x |%s",
+               "pauses %u (%.0f ms) | gain changes %u, restarts %u | hook %.1f cycles/sample (cp %.1f wall %.1f copy %.1f usb %.1f fit %.1f wait %.1f spin %.1f dma %.3f) waits/s=%.0f avail_max=%u ticks=%.0f cpt=%u chunks/s=%.2f ms/chunk=%.0f | pairs %u%% dup2=%x eq=%u/%u/%u w=%08x,%08x imm=%u/%u | ch0=%u/%x steps=%u pk=%u pg=%x rb=%04x |%s",
                (t - start) / 1e6, mhz, (g_flags & IQP_F_BW(15)) == IQP_F_BW(5) ? "20" : "10", f / s, (r.frames - r0.frames) / s, f ? (V.synced - synced0) * 100 / f : 0,
                g_steps - steps0 ? (g_jumps - jumps0) * 100.0 / (g_steps - steps0) : 0, D.wk, signal_db(pk, pk_gain), pk_gain,
                (g_lost - lost0) * 100.0 / rate, (r.ring_lost - r0.ring_lost) * 100.0 / rate, r.pauses - r0.pauses, (r.paused - r0.paused) * 1000.0 / RADIO_RATE,

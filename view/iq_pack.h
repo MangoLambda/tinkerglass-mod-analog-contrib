@@ -142,7 +142,7 @@ struct iqp_stats {
     uint32_t avail_max;         /* largest unread ring span seen (bytes) */
     uint32_t fit_cycles_lo;     /* core cycles spent fitting DC segments (AP, outside the CP job) */
     uint32_t fit_cycles_hi;
-    uint32_t dup2;              /* dup2 probe result */
+    uint32_t dup2;              /* bit 0: 16 bytes a sample, bit 1: resumed, then 4 bits each: n3_path_align.h's report, the delay modes it found of both antennas */
     uint32_t probe_eq_e, probe_eq_o, probe_b_nz;
     uint32_t probe_w[4];
     uint32_t cp_wall_lo, cp_wall_hi;

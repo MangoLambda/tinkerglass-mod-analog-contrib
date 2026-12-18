@@ -42,6 +42,9 @@ the N3 port's attenuation table and thresholds. These contributions retain
 GPL-3.0-or-later. See LICENSE.analog-n3 for the GPL v3 text. The combined
 work uses section 13. No additional linking permission is claimed.
 
+hook/n3_path_align.h and test/n3_path_align_test.c are n3_path_align.h and
+test_n3_path_align.c from the same revision (GPL-3.0-or-later), changed.
+
 The optional hook/n3_chord_dcf.h and the synthetic input and regression
 tests in test/n3_dcf_fixture.h and test/n3_chord_dcf_test.c adapt
 s2_dcf.h and test_s2_dcf.c from the same revision (GPL-3.0-or-later).

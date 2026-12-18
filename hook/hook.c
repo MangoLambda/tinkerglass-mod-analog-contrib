@@ -32,6 +32,7 @@
 #include "n3_fm8_dc.h"
 #include "n3_scan_slot.h"
 #include "n3_agc_step.h"
+#include "n3_path_align.h"
 #endif
 #include "iq_pack_lut.h"
 
@@ -291,6 +292,7 @@ COLD static void n3_ch0_frame(uint32_t peak, int locked);
 #endif
 #if TUNE_LAYOUT == 2
 COLD static void cal_dc_words(int enable);
+static path_align_t g_path_align;
 #endif
 
 COLD static uint32_t set_bw_code(uint32_t bw)
@@ -326,6 +328,7 @@ COLD static void restore_digital_stock(void)
     search_release();
 #if TUNE_LAYOUT == 2
     cal_dc_words(0);        /* stock RXDFE DC words before handing back to DJI O4 */
+    path_align_restore(&g_path_align);  /* and its own antenna delays */
     const uint32_t cur = REG32(TUNE_SCAN_BW);
     REG32(TUNE_SCAN_BW) = (cur & 0x0000ffffu) | (5u << 16);
     REG32(TUNE_SLOT_A)  = tune_stock[1];
@@ -553,7 +556,7 @@ COLD static void cal_dc_words(int enable)
 }
 #endif
 #if TUNE_LAYOUT == 2
-COLD static void pk_cal_align(void) { }
+COLD static void pk_cal_align(void) { path_align_arm(&g_path_align); path_align_apply(&g_path_align); }
 #else
 COLD static void pk_cal_align(void)
 {
@@ -2271,7 +2274,8 @@ COLD static void run_fm8_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint
     REG32(MPU_RNR) = 14u; st.probe_w[2] = REG32(MPU_RASR);
     REG32(MPU_RNR) = 15u; st.probe_w[3] = REG32(MPU_RASR);
     REG32(MPU_RNR) = 12u;
-    st.dup2 = g_pk_dup2 | (resumed ? 2u : 0u);
+    st.dup2 = g_pk_dup2 | (resumed ? 2u : 0u) | (g_path_align.report & 15u) << 4 |
+              (g_path_align.report >> 8 & 15u) << 8 | (g_path_align.report >> 16 & 15u) << 12;
     st.probe_eq_e = REG32(0x7124fff0u); st.probe_eq_o = REG32(0x73068000u); st.probe_b_nz = REG32(0x73052e1cu);
 #if TG_GAIN_LAYOUT == 2
     st.ch0_idx = g_ch0_idx; st.ch0_tpl = g_ch0_tpl_word; st.ch0_steps = g_ch0_steps; st.ch0_pk = g_ch0_last_pk; st.ch0_pg = g_ch0_pg; st.ch0_rb = g_ch0_rb; st.ch0_att_db10 = n3_ch0_atten_db10();

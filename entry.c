@@ -44,9 +44,6 @@
 #include "record.h"
 #include "see_through.h"
 #include "stock_ui.h"
-#if TG_TUNE_LAYOUT == 2
-#include "tg_sym.h"
-#endif
 
 #define ENTER_FRESH_MS 5000
 #define POLL_MS 250
@@ -537,89 +534,6 @@ static void n3_fix_antennas_schema(void)
  * left, in case it never does. */
 static int g_coming;
 
-#if TG_TUNE_LAYOUT == 2
-/* N3 fw 01.00.0900: the G3 stock_ui.c offsets are not used, but libew_gls.so exports the same
- * MxPowerManagementIdleManager methods (verified symbol names and states 0/1/3 on build 29024).
- * Hold the goggles busy while analog is on (no screensaver/sleep), posted on the UI thread as
- * Embedded Wizard objects are not thread-safe. Release only a hold we made, and only when DJI has
- * no other low-byte busy reason; clear stale ownership when analog ends outside BUSY. */
-static const tg_display_api *g_awake_disp;
-static volatile int g_awake_pending, g_awake_want;
-static int g_awake_ready, g_awake_warned;
-static void *(*g_idle_get)(void *, void *);
-static void *g_idle_global, *g_idle_class;
-static int (*g_idle_state)(void *);
-static int (*g_idle_why)(void *);
-static void (*g_idle_busy)(void *), (*g_idle_leave)(void *);
-
-/* tg_sym deliberately does not cache misses: retry until every required method is present. */
-static void awake_try_init(void)
-{
-    if (g_awake_ready) return;
-    if (!g_idle_get) *(void **)&g_idle_get = tg_sym("EwGetAutoObject");
-    if (!g_idle_global) g_idle_global = tg_sym("DuPowerManagementgIdleManager");
-    if (!g_idle_class) g_idle_class = tg_sym("__vmt_DuPowerManagementIdleManager");
-    if (!g_idle_state) *(void **)&g_idle_state = tg_sym("MxPowerManagementIdleManager_OnGetState");
-    if (!g_idle_why) *(void **)&g_idle_why = tg_sym("MxPowerManagementIdleManager_Busy");
-    if (!g_idle_busy) *(void **)&g_idle_busy = tg_sym("MxPowerManagementIdleManager_onBecomeBusy");
-    if (!g_idle_leave) *(void **)&g_idle_leave = tg_sym("MxPowerManagementIdleManager_onLeaveBusy");
-    if (g_idle_get && g_idle_global && g_idle_class && g_idle_state && g_idle_why && g_idle_busy && g_idle_leave) {
-        g_awake_ready = 1;
-        if (g_awake_warned) TG_LOG(H, TG_INFO, "N3 idle manager symbols available again");
-        return;
-    }
-    if (!g_awake_warned) {
-        g_awake_warned = 1;
-        TG_LOG(H, TG_WARN, "N3 idle manager symbols not available yet: keep-awake will retry");
-    }
-}
-
-static void awake_apply(void *arg)
-{
-    (void)arg;
-    static int held, last_state = -1;
-    const int on = __atomic_load_n(&g_awake_want, __ATOMIC_ACQUIRE);
-    awake_try_init();
-    if (g_awake_ready) {
-        void *idle = g_idle_get(g_idle_global, g_idle_class);
-        if (idle) {
-            const int state = g_idle_state(idle);
-            if (state != last_state) {
-                TG_LOG(H, TG_INFO, "N3 idle manager state %d (analog %d)", state, on);
-                last_state = state;
-            }
-            if (on) {
-                if (state == 0 || state == 1) {        /* ACTIVE or SCREENSAVER: confirmed N3 states */
-                    g_idle_busy(idle);
-                    const int after = g_idle_state(idle);
-                    if (after == 3) {
-                        if (state == 1) TG_LOG(H, TG_INFO, "N3 screensaver cleared (state 1 -> 3)");
-                        held = 1;
-                    } else {
-                        TG_LOG(H, TG_WARN, "N3 busy request left idle state %d", after);
-                    }
-                }
-                /* state 3: already busy (keep our held flag if we set it); unknown/AWAY: do not guess */
-            } else if (held) {
-                const int why = g_idle_why(idle);
-                if (state == 3 && !(why & 0xff)) g_idle_leave(idle);
-                held = 0;                               /* stale ownership is cleared either way */
-            }
-        }
-    }
-    __atomic_store_n(&g_awake_pending, 0, __ATOMIC_RELEASE);
-}
-
-static void awake_step(int on)
-{
-    if (!g_awake_disp) g_awake_disp = H->service_get(TG_SERVICE_DISPLAY, 2);
-    if (!g_awake_disp || !g_awake_disp->ui_post) return;
-    __atomic_store_n(&g_awake_want, on, __ATOMIC_RELEASE);
-    if (__atomic_exchange_n(&g_awake_pending, 1, __ATOMIC_ACQ_REL)) return;
-    if (g_awake_disp->ui_post(awake_apply, NULL) < 0) __atomic_store_n(&g_awake_pending, 0, __ATOMIC_RELEASE);
-}
-#endif
-
 static void stock_ui_step(void)
 {
     char status[512], msg[STOCK_UI_MESSAGE] = "";
@@ -633,9 +547,6 @@ static void stock_ui_step(void)
     }
     if (g_coming > 0) g_coming--;
     stock_ui_set(on || g_coming > 0, connecting, battery, msg);
-#if TG_TUNE_LAYOUT == 2
-    awake_step(on || g_coming > 0);
-#endif
     record_step(on, have ? status : NULL);
 }
 

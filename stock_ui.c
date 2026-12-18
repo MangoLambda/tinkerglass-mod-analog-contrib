@@ -1,5 +1,5 @@
 /*
- * stock_ui — DJI's UI while the radio is analog (Goggles 3, fw 01.00.1600).
+ * stock_ui — DJI's UI while the radio is analog (Goggles 3, fw 01.00.1600, and Goggles N3, fw 01.00.0900).
  *
  * The UI only knows O4. Without it, it says that it connects and that this
  * failed, shows an aircraft battery of 0.0V and an empty link, and keeps the
@@ -42,6 +42,7 @@
 #include "../../device/core/display/bgsupp.h"
 #include "record.h"
 #include "stock_ui.h"
+#include "gen/tg_analog_contract.h"
 #include "tg_request.h"
 #include "tg_sym.h"
 
@@ -127,6 +128,24 @@ EXPORT void DuStatusMenuStatusMenuDataSource_onUavType(void *self, void *sender)
     if (real) real(self, sender);
     t_title = 0;
 }
+
+#if TG_TUNE_LAYOUT == 2      /* the Goggles N3's UI takes the name when it makes the menu */
+EXPORT void DuStatusMenuStatusMenuDataSource_Init(void *self, void *arg)
+{
+    REAL(void, DuStatusMenuStatusMenuDataSource_Init, void *, void *);
+    t_title = stock_ui_analog();
+    if (real) real(self, arg);
+    t_title = 0;
+}
+
+EXPORT void DuStatusMenuStatusMenuDataSource__Init(void *self, void *link, void *arg)
+{
+    REAL(void, DuStatusMenuStatusMenuDataSource__Init, void *, void *, void *);
+    t_title = stock_ui_analog();
+    if (real) real(self, link, arg);
+    t_title = 0;
+}
+#endif
 
 EXPORT void *DuUAVUAV__GetName(void *self)
 {

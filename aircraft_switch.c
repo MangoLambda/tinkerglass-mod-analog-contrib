@@ -1,6 +1,6 @@
 /*
  * analog — the ANALOG row in the stock Select Aircraft menu
- * (Goggles 3, fw 01.00.1600; class map: RE-aircraft-switch.md).
+ * (Goggles 3, fw 01.00.1600, and Goggles N3, fw 01.00.0900; class map: RE-aircraft-switch.md).
  *
  * Select Aircraft is one radio-group item fed by
  * DuStatusMenuUavSwitchItemMenuDataSource: the group asks it for its tiles
@@ -42,6 +42,7 @@
 #include <unistd.h>
 
 #include "tg.h"
+#include "gen/tg_analog_contract.h"
 #include "clip_poll.h"
 #include "entry.h"
 #include "playback.h"
@@ -51,15 +52,15 @@
 
 TG_MOD("analog");
 
-#define BUILD_LINE "ro.build.version.incremental=38460"   /* fw 01.00.1600 */
+#define BUILD_LINE "ro.build.version.incremental=" TG_STOCK_MENU_BUILD
 
 /* GOT slot of OnSetToSetUavType, relative to the tile class vtable. Relative
  * to a symbol because libew_gls.so is not linked at address 0. */
-#define SET_GOT_FROM_VMT 0x2bb80
+#define SET_GOT_FROM_VMT TG_STOCK_MENU_SET_GOT
 /* GOT slots of DuStatusMenuUavSwitchDataSource_onCommit, the dialog's commit
  * slot, and of the class onCommit casts its sender to. */
-#define COMMIT_GOT_FROM_VMT 0x2bba8
-#define BOX_GOT_FROM_VMT 0x1a5e8
+#define COMMIT_GOT_FROM_VMT TG_STOCK_MENU_COMMIT_GOT
+#define BOX_GOT_FROM_VMT TG_STOCK_MENU_BOX_GOT
 
 #define SLOT_SIZE 11
 #define SLOT_AT   12
@@ -312,7 +313,6 @@ void test_reset(void)
 
 #include <dlfcn.h>
 #include "tg_sym.h"
-#include "gen/tg_analog_contract.h"
 
 static void resolve(void *h, ew_syms_t *s)
 {
@@ -384,23 +384,19 @@ int tg_mod_init(const tg_host *host)
     if (fd >= 0) close(fd);
     buf[n > 0 ? n : 0] = 0;
     if (!build_ok(buf)) {
-        /* The offsets above are for this one build; on anything else (N3: 29024) the
-           stock-menu hooks are left alone; the entry thread below still runs the radio service. */
-#if TG_TUNE_LAYOUT == 2
-        TG_LOG(H, TG_INFO, "stock menu hooks off: needs G3 fw 01.00.1600 (build 38460)");
-#else
-        TG_LOG(H, TG_WARN, "off: needs fw 01.00.1600 (build 38460)");
+        /* The offsets above are for this one build; on anything else the
+           pointer checks would fail anyway, but fail before patching. */
+        TG_LOG(H, TG_WARN, "off: needs the firmware of build " TG_STOCK_MENU_BUILD);
         return 0;
-#endif
-    } else {
-        pthread_t th;
-        pthread_attr_t a;
-        pthread_attr_init(&a);
-        pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
-        int r = pthread_create(&th, &a, worker, NULL);
-        pthread_attr_destroy(&a);
-        if (r != 0) TG_LOG(H, TG_ERROR, "off: no worker thread");
     }
+
+    pthread_t th;
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    int r = pthread_create(&th, &a, worker, NULL);
+    pthread_attr_destroy(&a);
+    if (r != 0) TG_LOG(H, TG_ERROR, "off: no worker thread");
     if (analog_entry_start(host) != 0)   /* consumes the press files */
         TG_LOG(H, TG_ERROR, "off: no entry thread");
     return 0;   /* everything above only declined; the start stays healthy */

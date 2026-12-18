@@ -131,6 +131,13 @@
     "default": { "zv902": 2, "zv300": 1 },
     "meters": { "zv902": 1, "zv300": 0 }
   },
+  "stock_menu": {
+    "$comment": "DJI's UI (libew_gls.so) of the one build each platform is supported with: ro.build.version.incremental, and from __vmt_DuStatusMenuUavSwitchItemMenuDataSource the GOT slots of DuStatusMenuUavSwitchDataSource_OnSetToSetUavType, _onCommit and of __vmt_MxMessageBoxMessageBox (aircraft_switch.c). Each slot is checked against its symbol before anything is written. The fields of DJI's objects that stock_ui.c and aircraft_switch.c use are the same in both builds (every function compared, 2026-12-18).",
+    "build": { "zv902": "38460", "zv300": "29024" },
+    "set_got": { "zv902": 179072, "zv300": 1189392 },
+    "commit_got": { "zv902": 179112, "zv300": 1189432 },
+    "box_got": { "zv902": 108008, "zv300": 1143088 }
+  },
   "caps": {
     "$comment": "Hardware features the port has for a platform: 1 = yes, 0 = not yet (compiled out or ignored). zv902 (Goggles 3 fw 01.00.1600) has all of them; zv300 (Goggles N3 fw 01.00.0900): cp = the second core combines the antennas, capture/record = DJI's capture loop and recorder hooks are Goggles 3 only, clock = no tested panel PLL on the N3, gfsk = 2.4 GHz agent pins not verified yet.",
     "cp": { "zv902": 1, "zv300": 1 },

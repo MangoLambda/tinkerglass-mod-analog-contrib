@@ -198,14 +198,14 @@ int main(void)
 
     /* ---- build gate: exact incremental, nothing else ---- */
     CHECK(build_ok("ro.product.name=e3t_zv902\n"
-                   "ro.build.version.incremental=38460\nx=y\n"),
-          "fw 1600 (build 38460) is supported");
-    CHECK(build_ok("ro.build.version.incremental=38460"),
+                   "ro.build.version.incremental=" TG_STOCK_MENU_BUILD "\nx=y\n"),
+          "the build of the contract is supported");
+    CHECK(build_ok("ro.build.version.incremental=" TG_STOCK_MENU_BUILD),
           "last line without a newline matches");
-    CHECK(!build_ok("ro.build.version.incremental=29024\n"), "fw 0900 is not");
-    CHECK(!build_ok("ro.build.version.incremental=384601\n"),
+    CHECK(!build_ok("ro.build.version.incremental=12345\n"), "another build is not");
+    CHECK(!build_ok("ro.build.version.incremental=" TG_STOCK_MENU_BUILD "1\n"),
           "a longer build number does not match by prefix");
-    CHECK(!build_ok("x.ro.build.version.incremental=38460\n"),
+    CHECK(!build_ok("x.ro.build.version.incremental=" TG_STOCK_MENU_BUILD "\n"),
           "the key must start its line");
     CHECK(!build_ok(""), "no build.prop, no go");
 

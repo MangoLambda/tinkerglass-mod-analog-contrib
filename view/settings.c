@@ -47,13 +47,8 @@ void settings_read(const char *path, analog_settings_t *s) {
         char *v = strchr(line, '=');
         if (!v) continue;
         *v++ = 0;
-        if (!strcmp(line, "bandwidth")) {
-#if TG_TUNE_WIDE_DEFAULT
+        if (!strcmp(line, "bandwidth"))
             s->wide = !strncmp(v, "20", 2) ? 1 : !strncmp(v, "10", 2) ? 0 : s->wide;
-#else
-            s->wide = 0;        /* Goggles N3: only the 15.36 MSPS tune is known to work */
-#endif
-        }
         if (!strcmp(line, "antennas"))
             s->combine = !strncmp(v, "All", 3) ? TG_ANTS_ALL : !strncmp(v, "Two", 3) ? 1 : !strncmp(v, "Best", 4) ? 0 : s->combine;
         if (!strcmp(line, "picture_shape")) s->shape = !strcmp(v, "16:9") ? PIC_SHAPE_169 : !strcmp(v, "Native 2x") ? PIC_SHAPE_2X : !strcmp(v, "4:3") ? PIC_SHAPE_43 : s->shape;

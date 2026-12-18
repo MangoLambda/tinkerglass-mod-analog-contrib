@@ -31,7 +31,13 @@ typedef struct {
     uint32_t frames, overruns, restarts; int failed;
     /* from the radio's reports: samples lost to its ring and to its pauses, pauses, gain changes, the packer's
      * cycles, and how long the stream had been silent when it last broke */
-    uint64_t ring_lost, paused, pack_cycles, packed, usb_cycles;
+    uint64_t ring_lost, paused, pack_cycles, packed, usb_cycles, cp_cycles, copy_cycles;
+    uint64_t wait_ticks, ticks; uint32_t avail_max, cpt;
+    uint64_t fit_cycles, cp_wall, wait_cycles, spin_cycles, dma_bytes, dma_nsamp;
+    uint32_t dup2, probe_eq_e, probe_eq_o, probe_b_nz, probe_w[4];
+    uint32_t ch0_idx, ch0_tpl, ch0_steps, ch0_pk, ch0_pg, ch0_rb;
+    int ch0_att_db10;
+    uint64_t chunks; uint64_t chunk_us;
     uint32_t pauses, gains, silent_ms;
 } radio_stats_t;
 

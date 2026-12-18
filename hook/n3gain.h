@@ -51,6 +51,22 @@ static inline int n3gain_select(uint32_t arg, uint32_t *r21, uint32_t *r25, int 
 
 /* Convert a relative receiver gain in dB (-40..+40, 0 = stock) to a N3 table index:
  * table span -39 .. +4.9 dB, index 12 = stock 0 dB. */
+/* N3 CH0 (ANT2/ANT3) gain table (analog-n3 s2_sdr_daemon.c N3_CH0_TAB, rf_nvram band 4, highest gain first).
+ * r2d takes the next entry: value 0x1211 = idx 4 (the analog-n3 default; idx 8 is ~1.5 dB lower, most sensitive
+ * without overload; stock tune leaves idx 20 = 0x4847). The CH0 AGC only walks idx 4..31. */
+#define N3_CH0_TAB_LEN 46u
+#define N3_CH0_DEFAULT_IDX 4u
+#define N3_CH0_MAX_IDX 31u
+#define N3_CH0_STOCK_R25 0x48u
+#define N3_CH0_STOCK_R2D 0x47u
+#define N3_CH0_TPL_STOCK_R25 0x26u
+#define N3_CH0_TPL_STOCK_R2D 0x47u
+static const uint8_t n3_ch0_tab[N3_CH0_TAB_LEN] = {
+    0x16, 0x15, 0x14, 0x13, 0x12, 0x11, 0x10, 0x0f, 0x0e, 0x0d, 0x0c, 0x0b, 0x0a, 0x09, 0x08, 0x07, 0x06,
+    0x28, 0x27, 0x26, 0x48, 0x47, 0x46, 0x45, 0x44, 0x43, 0x6b, 0x6a, 0x69, 0x68, 0x67, 0x66,
+    0x8b, 0x8a, 0x89, 0x88, 0x87, 0x86, 0x85, 0x84, 0x83, 0x82, 0x81, 0x80, 0x80, 0x08
+};
+
 static inline uint32_t n3gain_index_for_db(int db)
 {
     int idx = (int)(((double)db + 39.0) * 13.0 / 43.9 + 0.5);

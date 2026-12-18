@@ -131,6 +131,29 @@ struct iqp_stats {
     uint32_t usb_cycles_hi;
     uint32_t paused;            /* samples not received because the receiver paused */
     uint32_t pauses;            /* how many pauses */
+    uint32_t cp_cycles_lo;      /* core cycles spent waiting for the CP job */
+    uint32_t cp_cycles_hi;
+    uint32_t copy_cycles_lo;    /* core cycles copying the CP output into the frame */
+    uint32_t copy_cycles_hi;
+    uint32_t wait_ticks;        /* VTASK_DELAY(1) calls while waiting for ring data */
+    uint32_t avail_max;         /* largest unread ring span seen (bytes) */
+    uint32_t fit_cycles_lo;     /* core cycles spent fitting DC segments (AP, outside the CP job) */
+    uint32_t fit_cycles_hi;
+    uint32_t dup2;              /* dup2 probe result */
+    uint32_t probe_eq_e, probe_eq_o, probe_b_nz;
+    uint32_t probe_w[4];
+    uint32_t cp_wall_lo, cp_wall_hi;
+    uint32_t wait_lo, wait_hi;      /* AP cycles spent waiting for ring data in the fit step */
+    uint32_t spin_lo, spin_hi;      /* AP cycles spent waiting for the CP job in the (D) step */
+    uint32_t dma_bytes_lo, dma_bytes_hi;  /* ring bytes the DMA write pointer advanced during this request */
+    uint32_t dma_nsamp;             /* samples sent in this request (for the ratio) */
+    uint32_t ch0_idx;               /* N3 CH0 (ANT2/ANT3) gain table index, 0 = not programmed yet */
+    uint32_t ch0_tpl;               /* 0x10000 | r25<<8 | r2d the CH0 templates are patched to */
+    uint32_t ch0_steps;             /* CH0/AGC gain writes confirmed by readback */
+    uint32_t ch0_pk;                /* last CH0 AGC epoch envelope */
+    uint32_t ch0_pg, ch0_rb;        /* CH0 page read and r25/r2d readback (for diagnostics) */
+    int32_t  ch0_att_db10;          /* CH0 AGC attenuation relative to idx 4, in 0.1 dB (for the signal meter) */
+
 };
 
 #define IQP_PROBE_MAGIC 0x52505149u   /* "IQPR" */

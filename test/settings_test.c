@@ -64,7 +64,7 @@ int main(void) {
     s = from("cp_offload=0\n");
     CHECK(s.cp_offload == 0);
     s = from("record_fields=1\nbandwidth=20 MHz\nclick_filter=Off\ntemporal_filter=0\n");
-    CHECK(s.wide == TG_TUNE_WIDE_DEFAULT && s.click_filter == 0 && s.temporal == 0 && s.combine == TG_ANTS_DEFAULT);
+    CHECK(s.wide == 1 && s.click_filter == 0 && s.temporal == 0 && s.combine == TG_ANTS_DEFAULT);
     CHECK(s.shape == PIC_SHAPE_43);
     s = from("picture_shape=16:9\n");
     CHECK(s.shape == PIC_SHAPE_169);
@@ -75,7 +75,7 @@ int main(void) {
     s = from("picture_shape=2:1\n");
     CHECK(s.shape == PIC_SHAPE_43);
     s = from("bandwidth=20 MHz\nantennas=Two combined\n");
-    CHECK(s.wide == TG_TUNE_WIDE_DEFAULT && s.combine == 1);
+    CHECK(s.wide == 1 && s.combine == 1);
     s = from("antennas=All four\n");
     CHECK(s.combine == TG_ANTS_ALL);
     s = from("antennas=Best one\n");

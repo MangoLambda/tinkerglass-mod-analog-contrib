@@ -179,6 +179,66 @@ static void pictures(int w, int h_out, uint32_t want_sum) {
     fprintf(stderr, "%dx%d: %.2f ms per field\n", width, height, ((b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6) / 50);
 }
 
+/* Signed differences of opposite sign can cancel as a thin edge moves. */
+static void moving_detail(void) {
+    uint8_t now[FIELD_W], old[FIELD_W];
+    memset(now, 80, sizeof now);
+    memset(old, 80, sizeof old);
+    old[95] = now[96] = 220;
+    old[140] = now[149] = 104;
+    now[230] = 84;
+    calm(now, old, FIELD_W);
+    CHECK(now[95] == 80 && now[96] == 220, "moving edge left %u and %u", now[95], now[96]);
+    CHECK(now[140] == 80 && now[149] == 104, "faint detail left %u and %u", now[140], now[149]);
+    CHECK(now[230] > 80 && now[230] < 84, "small fluctuations still need smoothing");
+    CHECK(!memcmp(now, old, sizeof now), "history must match the filtered line");
+}
+
+/* Flat grey field with a dark OSD glyph: the whole-row opposite interlace shift removes the one-pixel
+ * vertical bob between fields without touching a uniform background. */
+static void flat_dark_text(void) {
+    static field_t tf; static scaler_t ts;
+    int w = PIC_W, h = PIC_H;
+    double at[2][2];
+    for (int flat = 0; flat < 2; flat++) for (int lower = 0; lower < 2; lower++) {
+        picture_init(w, h); memset(&ts, 0, sizeof ts);
+        tf.h = 240; tf.lower = lower;
+        for (int l = 0; l < 240; l++) {
+            memset(tf.y[l], 64, 640); memset(tf.c[0][l], 128, 320); memset(tf.c[1][l], 128, 320);
+        }
+        const int sh = lower ? -1 : 0;   /* the OSD chip draws text one field line higher in the lower field */
+        for (int l = 90 + sh; l < 100 + sh; l++) for (int x = 250; x < 300; x++) tf.y[l][x] = 0;
+        picture_begin(&ts, &tf);
+        if (flat) ts.flat_dark_active = 1;
+        picture_across(&ts, &tf, 0, 240);
+        picture_down(&ts, &tf, out, out + STRIDE * h, STRIDE, 0, h);
+        double sum = 0, wt = 0;
+        for (int r = 0; r < h; r++) {
+            double ws = 0;
+            for (int x = 0; x < w; x++) { const int v = Y(r, x); ws += v < 64 ? 64 - v : 0; }
+            if (ws > 0) { sum += r * ws; wt += ws; }
+        }
+        at[flat][lower] = sum / wt;
+    }
+    const double before = fabs(at[0][1] - at[0][0]) * 480.0 / h;
+    const double after = fabs(at[1][1] - at[1][0]) * 480.0 / h;
+    CHECK(before > 0.75 && before < 1.25, "off: %.3f px at 480", before);
+    CHECK(after < 0.25, "on: %.3f px at 480", after);
+    /* automatic detection from the previous field's histogram */
+    memset(&ts, 0, sizeof ts);
+    for (int pass = 0; pass < 2; pass++) {
+        tf.h = 240; tf.lower = pass & 1;
+        for (int l = 0; l < 240; l++) {
+            memset(tf.y[l], 64, 640); memset(tf.c[0][l], 128, 320); memset(tf.c[1][l], 128, 320);
+        }
+        const int sh = (pass & 1) ? -1 : 0;   /* the OSD chip draws text one field line higher in the lower field */
+        for (int l = 90 + sh; l < 100 + sh; l++) for (int x = 250; x < 300; x++) tf.y[l][x] = 0;
+        picture_begin(&ts, &tf);
+        if (pass) CHECK(ts.flat_dark_active, "flat dark detection did not arm");
+        picture_across(&ts, &tf, 0, 240);
+    }
+}
+
 int main(void) {
     pictures(PIC_W, PIC_H, 0xfab9dd1du);
     pictures(PIC_WIDE, PIC_H, 0xdc6c90a7u);
@@ -196,6 +256,8 @@ int main(void) {
     CHECK(!bad, "progressive: %d wrong", bad);
 
     bursts();
+    moving_detail();
+    flat_dark_text();
 
     puts(fails ? "FAIL" : "ok");
     return fails != 0;

@@ -69,8 +69,12 @@ typedef struct {
     uint16_t white[2][FIELD_H];             /* per line: this field's and the one before */
     int h, lower, osd;                      /* osd > 0: the rule applies */
     int taps_h, taps_out_h;                 /* field and picture heights the tables below are for */
-    row_tap_t luma[2][PIC_H], text_taps[2][PIC_H], chroma[2][PIC_H / 2];  /* by lower */
+    row_tap_t luma[2][PIC_H], text_taps[2][PIC_H], text_taps_opp[2][PIC_H], chroma[2][PIC_H / 2];  /* by lower */
     int16_t need[2][2][PIC_H / 2];          /* [lower][osd > 0][row / 2]: picture_ready's lowest line */
+    int16_t need_flat[2][PIC_H / 2];        /* rows with the opposite text move: flat grey field with dark glyphs */
+    uint16_t hist[8];                       /* luminance histogram during the field (5-bit bins) */
+    uint32_t hist_total, luma_sum, luma_sum2;
+    int flat_dark_active;                   /* previous field was a flat grey background with dark OSD glyphs */
 } scaler_t;                                 /* one per thread of use */
 /* Before the field's first line */
 void picture_begin(scaler_t *s, const field_t *f);
@@ -81,4 +85,8 @@ void picture_across(scaler_t *s, const field_t *f, int line0, int line1);
 /* With the field's first `lines` lines there: the picture's rows before this one can be made (from: some are known to be) */
 int picture_ready(const scaler_t *s, const field_t *f, int from, int lines);
 void picture_down(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride, int row0, int row1);
+/* The same rows into a second NV12 target at the same time (stride2, row numbering like the first). The hardware
+ * recorder's cached frame is filled in one pass instead of scaling the picture twice. */
+void picture_down_dual(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride,
+                       uint8_t *y2, uint8_t *uv2, int stride2, int row0, int row1);
 #endif

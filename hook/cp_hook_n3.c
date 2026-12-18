@@ -390,18 +390,24 @@ static __attribute__((naked, noinline)) void cp_demod_asm(
         "ldr     r5,  [r3, #24]\n\t" "str r5, [sp, #36]\n\t" /* raw_prev_a */
         "ldr     r5,  [r3, #28]\n\t" "str r5, [sp, #40]\n\t" /* raw_prev_b */
 
-        /* End address depends on 15.36M (4B/group) vs 7.68M B/W (2B/group) */
+        /* End address depends on 15.36M (4B/group: modes 0-2, 6) vs 7.68M B/W (2B/group: modes 3-5) */
+        "cmp     r4, #6\n\t"
+        "beq     1f\n\t"
         "cmp     r4, #3\n\t"
         "ite     lo\n\t"
         "addlo.w r2, r1, r2, lsl #2\n\t"
         "addhs.w r2, r1, r2, lsl #1\n\t"
+        "b       2f\n\t"
+        "1:\n\t"
+        "add.w   r2, r1, r2, lsl #2\n\t"
+        "2:\n\t"
         "str     r2, [sp, #16]\n\t"
 
-        "cmp     r4, #0\n\t" "beq.w 20f\n\t" /* 1-ant has HW B=0 & dc_b=0 -> identical to Mode 1! */
+        "cmp     r4, #0\n\t" "beq.w 20f\n\t"
         "cmp     r4, #1\n\t" "beq.w 20f\n\t"
         "cmp     r4, #2\n\t" "beq.w 30f\n\t"
-        "cmp     r4, #5\n\t" "beq.w 50f\n\t"
-        "b.w     40f\n\t"
+        "cmp     r4, #6\n\t" "beq.w 60f\n\t"
+        "b.w     99f\n\t"
 
         /* ==== MODE 0/1: 1-ANT & 2-ANT 360-DEG COHERENT MRC (dup=0, 8B/s) @ 15.36 MSPS (outw in r4!) ==== */
         "20:\n\t"
@@ -491,47 +497,39 @@ static __attribute__((naked, noinline)) void cp_demod_asm(
         "str     r4,  [sp, #12]\n\t"  "str r5, [sp, #24]\n\t"
         "b.w     90f\n\t"
 
-        /* ==== MODE 3/4: 7.68 MSPS B/W (1-ant or 2-ant 360-MRC dup=0, 8B/s) ==== */
-        "40:\n\t"
+        /* ==== MODE 6: 1-ant 15.36 MSPS, A lane only: LDMIA8 burst, B words ignored (HW B=0) ==== */
+        "60:\n\t"
         "ldmia   r0!, {r3, r4, r5, r6, r7, r8, r9, r10}\n\t"
-        "ldr     r2,  [sp, #28]\n\t"
-        "ssub16 r3, r3, r2\n\t" "ssub16 r5, r5, r2\n\t" "ssub16 r7, r7, r2\n\t" "ssub16 r9, r9, r2\n\t"
-        "ldr     r2,  [sp, #32]\n\t"
-        "ssub16 r4, r4, r2\n\t" "ssub16 r6, r6, r2\n\t" "ssub16 r8, r8, r2\n\t" "ssub16 r10, r10, r2\n\t"
+        "pld     [r0, #224]\n\t"
+        "ldr     r2,  [sp, #28]\n\t"        /* dc_a */
+        "ssub16  r3,  r3,  r2\n\t"
+        "ssub16  r5,  r5,  r2\n\t"
+        "ssub16  r7,  r7,  r2\n\t"
+        "ssub16  r9,  r9,  r2\n\t"
+        /* s0 */
         "ldr     r14, [sp, #12]\n\t"
-        "smuad   r2,  r3,  r14\n\t" "smusdx r12, r14, r3\n\t"
-        "smlad   r2,  r5,  r3, r2\n\t" "smlsdx r12, r3, r5, r12\n\t"
-        "ldr     r14, [sp, #24]\n\t"
-        "smlad   r2,  r4,  r14, r2\n\t" "smlsdx r12, r14, r4, r12\n\t"
-        "smlad   r2,  r6,  r4, r2\n\t" "smlsdx r12, r4, r6, r12\n\t"
-        CP_STEP64("r3")
+        "smuad   r2,  r3,  r14\n\t"  "smusdx r12, r14, r3\n\t"
+        "str     r3,  [sp, #12]\n\t"
+        CP_STEP64("r4")
         "mov     r4,  r2\n\t"
-        "smuad   r2,  r7,  r5\n\t" "smusdx r12, r5, r7\n\t"
-        "smlad   r2,  r9,  r7, r2\n\t" "smlsdx r12, r7, r9, r12\n\t"
-        "smlad   r2,  r8,  r6, r2\n\t" "smlsdx r12, r6, r8, r12\n\t"
-        "smlad   r2,  r10, r8, r2\n\t" "smlsdx r12, r8, r10, r12\n\t"
+        /* s1 */
+        "smuad   r2,  r5,  r3\n\t"  "smusdx r12, r3, r5\n\t"
         CP_STEP64("r3")
         "orr.w   r4,  r4,  r2, lsl #8\n\t"
-        "strh    r4,  [r1], #2\n\t"
-        "str     r9,  [sp, #12]\n\t" "str r10, [sp, #24]\n\t"
-        "ldr     r2,  [sp, #16]\n\t" "cmp r1, r2\n\t" "bne.w 40b\n\t"
+        /* s2 */
+        "smuad   r2,  r7,  r5\n\t"  "smusdx r12, r5, r7\n\t"
+        CP_STEP64("r3")
+        "orr.w   r4,  r4,  r2, lsl #16\n\t"
+        /* s3 */
+        "smuad   r2,  r9,  r7\n\t"  "smusdx r12, r7, r9\n\t"
+        CP_STEP64("r3")
+        "orr.w   r4,  r4,  r2, lsl #24\n\t"
+        "str     r9,  [sp, #12]\n\t"
+        "str     r4,  [r1], #4\n\t"
+        "ldr     r2,  [sp, #16]\n\t"
+        "cmp     r1, r2\n\t"
+        "bne.w   60b\n\t"
         "b.w     90f\n\t"
-
-        /* ==== MODE 5: 7.68 MSPS B/W 2-ant 360-MRC dup=1 (16B/s, 1B/STRB!) ==== */
-        "50:\n\t"
-        "ldmia   r0!, {r3, r4, r5, r6, r7, r8, r9, r10}\n\t"
-        "ldr     r2,  [sp, #28]\n\t" "ssub16 r3, r3, r2\n\t" "ssub16 r7, r7, r2\n\t"
-        "ldr     r2,  [sp, #32]\n\t" "ssub16 r6, r6, r2\n\t" "ssub16 r10, r10, r2\n\t"
-        "ldr     r14, [sp, #12]\n\t"
-        "smuad   r2,  r3,  r14\n\t" "smusdx r12, r14, r3\n\t"
-        "smlad   r2,  r7,  r3, r2\n\t" "smlsdx r12, r3, r7, r12\n\t"
-        "ldr     r14, [sp, #24]\n\t"
-        "smlad   r2,  r6,  r14, r2\n\t" "smlsdx r12, r14, r6, r12\n\t"
-        "smlad   r2,  r10, r6, r2\n\t" "smlsdx r12, r6, r10, r12\n\t"
-        CP_STEP64("r4")
-        "strb    r2,  [r1], #1\n\t"
-        "str     r7,  [sp, #12]\n\t" "str r10, [sp, #24]\n\t"
-        "ldr     r2,  [sp, #16]\n\t" "cmp r1, r2\n\t" "bne.w 50b\n\t"
 
         "90:\n\t"
         "ldr     r3, [sp, #20]\n\t"
@@ -573,7 +571,7 @@ static __attribute__((noinline)) uint32_t cp_demod_block(
         uint32_t ma_m = (g_st.ma_a >= g_st.ma_b) ? g_st.ma_a : g_st.ma_b;
         if (ma_m > 2048u) ma_m = 2048u;
         g_st.click_thr = (do_click && ma_m >= 24u) ? ((ma_m * ma_m) >> 3) : 0u;
-        const uint32_t mode = (!dual_mrc ? 0u : (dup2 ? 2u : 1u)) + (bw_decim2 ? 3u : 0u);
+        const uint32_t mode = bw_decim2 ? 3u : (!dual_mrc ? 6u : (dup2 ? 2u : 1u));
         uint8_t *d = (uint8_t *)dst;
         uint32_t done = 0u;
         for (uint32_t i = 0u; i < n_seg && i < CP_MAX_SEG; i++) {
@@ -605,7 +603,7 @@ static __attribute__((noinline)) uint32_t cp_demod_block(
     uint32_t ma_c   = (ma_max > 2048u) ? 2048u : ma_max;
     g_st.click_thr  = (do_click && ma_c >= 24u) ? ((ma_c * ma_c) >> 3) : 0u;
 
-    uint32_t mode = (!dual_mrc ? 0u : (dup2 ? 2u : 1u)) + (bw_decim2 ? 3u : 0u);
+    uint32_t mode = bw_decim2 ? 3u : (!dual_mrc ? 6u : (dup2 ? 2u : 1u));
     cp_demod_asm(src, dst, n_samps >> 2, &g_st, g_lut64, mode);
     cp_mpu_r10_set(0);
     return bw_decim2 ? (n_samps >> 1) : n_samps;
@@ -640,8 +638,10 @@ void cp_hook_idle(void)
     c->cp_ready        = CP_READY_MAGIC;
 
     uint32_t last_done = 0u;
-    uint32_t idle_spins = 0u;
 
+    /* Poll, never wfi: the AP submits the next job between chunks (and its gaps can exceed any spin
+     * budget); a sleeping CP is never woken and the next job would time out. The hook only exists
+     * during an analog session, so this spin is not paid at stock idle. */
     for (;;) {
         if (c->magic == CP_CTRL_MAGIC) {
             uint32_t req = c->req_seq;
@@ -671,17 +671,11 @@ void cp_hook_idle(void)
                 __asm__ volatile("dsb sy" ::: "memory");
                 last_done   = req;
                 c->done_seq = req;
-                idle_spins  = 0u;
-                continue;
-            }
-            if (c->active_hint && idle_spins < 199877u) {
-                idle_spins++;
-                __asm__ volatile("nop" ::: "memory");
                 continue;
             }
         }
         c->cp_heartbeat++;
-        __asm__ volatile("wfi" ::: "memory");
-        idle_spins = 0u;
+        /* gentle idle polling: unthrottled non-cacheable reads hammer the shared bus */
+        for (uint32_t w = 0u; w < 64u; w++) __asm__ volatile("nop" ::: "memory");
     }
 }

@@ -54,11 +54,13 @@ static inline uint32_t n3cp_ap_submit(volatile n3cp_ctrl_t *c, uint32_t op, uint
     c->n_samps = n_samps;
     c->n_seg = n_seg;
     c->seg_ma = n_seg ? seg_ma : 0u;
+    __asm__ volatile("dsb sy\n\t" ::: "memory");   /* fields visible before the CP sees req_seq */
     const uint32_t seq = c->req_seq + 1u;
     c->req_seq = seq;
     return seq;
 }
 
 static inline int n3cp_ap_done(const volatile n3cp_ctrl_t *c, uint32_t seq) { return c->done_seq == seq; }
+static inline void n3cp_ap_barrier(void) { __asm__ volatile("dmb sy\n\t" ::: "memory"); }
 
 #endif /* ANALOG_N3CP_AP_H */

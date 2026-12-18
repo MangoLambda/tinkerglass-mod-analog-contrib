@@ -32,6 +32,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "gen/tg_analog_contract.h"
 #include "tg_ui.h"
 #include "tg_request.h"
 #include "files_lock.h"
@@ -96,7 +97,7 @@ static void band_step(int *b, int *c, int dir)
 
 /* ---- the bar's place and look --------------------------------------------- */
 
-#define TILES 6
+#define TILES (5 + TG_CAPS_DVR)
 #define TILE_W 210
 #define TILE_H 132
 #define GAP 14
@@ -127,7 +128,11 @@ static uint32_t with_alpha(uint32_t argb, unsigned alpha) { return (argb & 0x00f
 #define C_PENDING   0xffffb020u
 #define C_GOOD      0xff3ec46du
 
-enum { T_SEARCH, T_BAND, T_CHANNEL, T_REC, T_FREQ, T_SIGNAL };
+#if TG_CAPS_DVR
+enum { T_SEARCH, T_BAND, T_CHANNEL, T_REC, T_FREQ, T_SIGNAL, T_LAST = T_REC };
+#else
+enum { T_SEARCH, T_BAND, T_CHANNEL, T_FREQ, T_SIGNAL, T_LAST = T_CHANNEL, T_REC = -1 };
+#endif
 
 typedef struct {
     int band, channel;             /* what Band and Channel show */
@@ -333,7 +338,7 @@ static void draw(tg_ui *ui, const state_t *s, int focus, const char *search_note
          search_note ? C_PENDING : C_VALUE, 0, 0, 0);
     tile(ui, T_BAND, focus == T_BAND, "BAND", band, NULL, pending ? C_PENDING : C_VALUE, focus == T_BAND, 0, 0);
     tile(ui, T_CHANNEL, focus == T_CHANNEL, "CHANNEL", ch, NULL, pending ? C_PENDING : C_VALUE, focus == T_CHANNEL, 0, 0);
-    {
+    if (TG_CAPS_DVR) {
         char rv[12], rc[32];
         if (s->recording) {
             snprintf(rv, sizeof rv, "%u:%02u", (unsigned)s->dvr_sec / 60u, (unsigned)s->dvr_sec % 60u);
@@ -397,7 +402,7 @@ int main(void)
         int close_after = 0;
         switch (k) {
         case TG_UI_LEFT: if (focus > T_SEARCH) focus--; break;
-        case TG_UI_RIGHT: if (focus < T_REC) focus++; break;
+        case TG_UI_RIGHT: if (focus < T_LAST) focus++; break;
         case TG_UI_UP:
         case TG_UI_DOWN: {
             const int dir = k == TG_UI_UP ? 1 : -1;

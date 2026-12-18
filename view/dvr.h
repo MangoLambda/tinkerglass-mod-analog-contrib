@@ -9,12 +9,14 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "../gen/tg_analog_contract.h"
 
 /* One source of truth for the hardware recorder's picture: 1920x1080 NV12, 60 fps NTSC / 50 fps PAL. */
 #define DVR_HW_W 1920u
 #define DVR_HW_H 1080u
 #define DVR_HW_NV12_BYTES (DVR_HW_W * DVR_HW_H * 3u / 2u)
 
+#if TG_CAPS_DVR
 int  dvr_active(void);                 /* recording now? */
 void dvr_toggle(void);                 /* start if idle, stop (and save) if recording */
 void dvr_poll_command(void);           /* consume <analog dir>/record.cmd: "record-toggle" / "record on|off" */
@@ -27,5 +29,13 @@ void dvr_frame_abort(void);
 void dvr_status(int *recording, unsigned *secs, unsigned *frames, const char **file, int *err);
 void dvr_shutdown(void);               /* stop recording, save the clip, join the worker */
 void dvr_debug(char *out, size_t n);   /* timing/drop counters for status and logs */
+#else
+static inline int dvr_active(void) { return 0; }
+static inline void dvr_poll_command(void) { }
+static inline uint8_t *dvr_frame_begin(void) { return 0; }
+static inline void dvr_frame_commit(uint64_t t_us) { (void)t_us; }
+static inline void dvr_frame_abort(void) { }
+static inline void dvr_shutdown(void) { }
+#endif
 
 #endif

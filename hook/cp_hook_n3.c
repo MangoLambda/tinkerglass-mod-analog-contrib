@@ -29,6 +29,8 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "cp_offload_n3.h"
+/* 6,912 B of ITCM is all there is */
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 #include "cp_n3_dc.h"
 
 static const char __attribute__((used)) s_n3_cp_id[] = "TNV/n3cp";
@@ -679,3 +681,5 @@ void cp_hook_idle(void)
         for (uint32_t w = 0u; w < 64u; w++) __asm__ volatile("nop" ::: "memory");
     }
 }
+
+#pragma clang attribute pop

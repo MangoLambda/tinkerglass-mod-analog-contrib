@@ -251,49 +251,35 @@ static void sparks(void) {
         CHECK(f.y[50][105] > 200, "a line marked from end to end is left alone, field %d: %d", i, f.y[50][105]); }
 }
 
-/* Flat grey field with a dark OSD glyph: the whole-row opposite interlace shift removes the one-pixel
- * vertical bob between fields without touching a uniform background. */
-static void flat_dark_text(void) {
-    static field_t tf; static scaler_t ts;
-    int w = PIC_W, h = PIC_H;
-    double at[2][2];
-    for (int flat = 0; flat < 2; flat++) for (int lower = 0; lower < 2; lower++) {
-        picture_init(w, h); memset(&ts, 0, sizeof ts);
-        tf.h = 240; tf.lower = lower;
-        for (int l = 0; l < 240; l++) {
-            memset(tf.y[l], 64, 640); memset(tf.c[0][l], 128, 320); memset(tf.c[1][l], 128, 320);
-        }
-        const int sh = lower ? -1 : 0;   /* the OSD chip draws text one field line higher in the lower field */
-        for (int l = 90 + sh; l < 100 + sh; l++) for (int x = 250; x < 300; x++) tf.y[l][x] = 0;
-        picture_begin(&ts, &tf);
-        if (flat) ts.flat_dark_active = 1;
-        picture_across(&ts, &tf, 0, 240);
-        picture_down(&ts, &tf, out, out + STRIDE * h, STRIDE, 0, h);
+/* White text with black edges over a moving picture, as an OSD chip draws it: one field line higher in the lower field.
+ * The scaler has to notice by itself and keep the text on the same rows. */
+static void text_steady(void) {
+    static scaler_t s;
+    picture_init(PIC_W, PIC_H);
+    memset(&s, 0, sizeof s);
+    double at[2] = { 0, 0 };
+    for (int k = 0; k < 60; k++) {
+        f.h = 240; f.lower = k & 1;
+        memset(f.c, 128, sizeof f.c);
+        for (int l = 0; l < 240; l++) for (int x = 0; x < FIELD_W; x++) f.y[l][x] = (uint8_t)(70 + ((x + 3 * k) / 16 + l / 12) % 5 * 10);
+        for (int top = 30; top < 210; top += 30) for (int l = top; l < top + 9; l++) for (int x = 40; x < 600; x += 24) for (int i = -2; i < 8; i++)
+            f.y[l - f.lower][x + i] = i < 0 || i > 5 || l == top || l == top + 8 ? 8 : 235;
+        picture_begin(&s, &f);
+        picture_across(&s, &f, 0, 240);
+        picture_down(&s, &f, out, out + STRIDE * PIC_H, STRIDE, 0, PIC_H);
         double sum = 0, wt = 0;
-        for (int r = 0; r < h; r++) {
-            double ws = 0;
-            for (int x = 0; x < w; x++) { const int v = Y(r, x); ws += v < 64 ? 64 - v : 0; }
-            if (ws > 0) { sum += r * ws; wt += ws; }
-        }
-        at[flat][lower] = sum / wt;
+        for (int r = 100 * PIC_H / 240; r < 140 * PIC_H / 240; r++) for (int x = 0; x < PIC_W; x++) { const int v = Y(r, x) - 190; if (v > 0) { sum += (double)r * v; wt += v; } }
+        if (k >= 40) at[f.lower] += sum / wt / 10;
     }
-    const double before = fabs(at[0][1] - at[0][0]) * 480.0 / h;
-    const double after = fabs(at[1][1] - at[1][0]) * 480.0 / h;
-    CHECK(before > 0.75 && before < 1.25, "off: %.3f px at 480", before);
-    CHECK(after < 0.25, "on: %.3f px at 480", after);
-    /* automatic detection from the previous field's histogram */
-    memset(&ts, 0, sizeof ts);
-    for (int pass = 0; pass < 2; pass++) {
-        tf.h = 240; tf.lower = pass & 1;
-        for (int l = 0; l < 240; l++) {
-            memset(tf.y[l], 64, 640); memset(tf.c[0][l], 128, 320); memset(tf.c[1][l], 128, 320);
-        }
-        const int sh = (pass & 1) ? -1 : 0;   /* the OSD chip draws text one field line higher in the lower field */
-        for (int l = 90 + sh; l < 100 + sh; l++) for (int x = 250; x < 300; x++) tf.y[l][x] = 0;
-        picture_begin(&ts, &tf);
-        if (pass) CHECK(ts.flat_dark_active, "flat dark detection did not arm");
-        picture_across(&ts, &tf, 0, 240);
-    }
+    CHECK(s.osd > 0, "the text is not recognised: %d", s.osd);
+    CHECK(fabs(at[1] - at[0]) < 0.5, "text moves %.2f rows between the fields", fabs(at[1] - at[0]));
+#if TG_CAPS_DVR
+    static uint8_t rec[PIC_W * PIC_H * 3 / 2];
+    picture_down_dual(&s, &f, out, out + STRIDE * PIC_H, STRIDE, rec, rec + PIC_W * PIC_H, PIC_W, 0, PIC_H);
+    int bad = 0;
+    for (int r = 0; r < PIC_H * 3 / 2; r++) bad += memcmp(out + (size_t)r * STRIDE, rec + (size_t)r * PIC_W, PIC_W) != 0;
+    CHECK(!bad, "%d rows of the recording are not the panel's", bad);
+#endif
 }
 
 int main(void) {
@@ -315,7 +301,7 @@ int main(void) {
     bursts();
     grain();
     sparks();
-    flat_dark_text();
+    text_steady();
 
     puts(fails ? "FAIL" : "ok");
     return fails != 0;

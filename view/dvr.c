@@ -16,6 +16,7 @@
 #define _GNU_SOURCE
 #endif
 #include "dvr.h"
+#if TG_CAPS_DVR
 
 #include <errno.h>
 #include <fcntl.h>
@@ -510,3 +511,4 @@ void dvr_debug(char *out, size_t n)
              __atomic_load_n(&g_st_part, __ATOMIC_RELAXED), __atomic_load_n(&g_st_eagain, __ATOMIC_RELAXED),
              __atomic_load_n(&g_st_wrerr, __ATOMIC_RELAXED), g_pipe_sz);
 }
+#endif /* TG_CAPS_DVR */

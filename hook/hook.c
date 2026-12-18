@@ -147,7 +147,11 @@ struct kal_task_attr {
 
 static void    *g_task_handle;
 static uint8_t  g_rx_buf[2048];
-static uint8_t  g_stream_buf[65536] __attribute__((aligned(32)));
+#if TG_CP_LAYOUT == 2
+static uint8_t  g_stream_buf[65536] __attribute__((aligned(32)));     /* the CP writes it through its cache */
+#else
+static uint8_t  g_stream_buf[65536];
+#endif
 static uint32_t g_usb_wide;
 /* test: the two-antenna frame on this task's own stack, when the firmware gave it one in DTCM (stores in a cycle,
  * nothing taken from the 8 KiB D-cache, the driver's copy 3.5 x cheaper from there) */
@@ -163,11 +167,13 @@ static void map_shareram_mpu_r12(void)
     REG32(MPU_RBAR) = 0x73000000u | 0x10u | 12u;
     /* XN=1 (bit28), AP=3 full RW (bits26:24), TEX=0 C=0 B=0 S=0, SIZE=21 (4 MiB -> 0x2a), EN=1 */
     REG32(MPU_RASR) = 0x1308002bu;
+#if TG_SEIZE_ENABLE
     /* The N3 zero-seize gate flag (L1C DTCM alias at 0x7124fff0) must be uncached: map its 4 KiB
      * page through region R14 normal non-cacheable, or a cached write/eviction hides it from L1C. */
     REG32(MPU_RNR)  = 14u;
     REG32(MPU_RBAR) = 0x7124f000u | 0x10u | 14u;
     REG32(MPU_RASR) = 0x13080017u;      /* XN, AP full, non-cacheable, 4 KiB (SIZE 11), EN */
+#endif
     __asm__ volatile("dsb sy\n\tisb sy\n\t" ::: "memory");
 }
 
@@ -2328,19 +2334,18 @@ COLD static void run_fm8_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint
 COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint32_t n,
                                       uint32_t flags)
 {
-    uint32_t ant_mask = a1 & 0xffu;      /* above them: the fields (headband.h) */
-    uint32_t fmt, stride, cp_on;
-    pk_args(&ant_mask, &n, flags, &fmt, &stride, &cp_on);
-#if TG_CP_LAYOUT == 2
-    if (fmt == IQP_FMT_FM8) { run_fm8_stream_packed(dev, a0, a1, n, flags); return; }
-#endif
 #if TUNE_LAYOUT == 2
+    uint32_t ant_mask = a1 & 0xffu, fmt, stride, cp_on;
+    pk_args(&ant_mask, &n, flags, &fmt, &stride, &cp_on);
+    if (fmt == IQP_FMT_FM8) { run_fm8_stream_packed(dev, a0, a1, n, flags); return; }
     { struct odji_rsp e = { ODJI_MAGIC, CMD_IQ_STREAM_PACKED, IQP_STATUS(n, fmt, 0u), 0u };
       usb_send_all(dev, (const uint8_t *)&e, sizeof e); return; }
 #else
     const uint32_t base = get_live_dump_base();
     g_hb.armed = 0u;            /* until the new request's numbers are in */
-    uint32_t frames = a0 & 0xffffu;
+    uint32_t frames = a0 & 0xffffu, ant_mask = a1 & 0xffu;      /* above them: the fields (headband.h) */
+    uint32_t fmt, stride, cp_on;
+    pk_args(&ant_mask, &n, flags, &fmt, &stride, &cp_on);
     if (frames == 0u) frames = 256u;
     uint32_t cached;
     uint8_t *const buf0 = pk_buffers(flags, &cached);

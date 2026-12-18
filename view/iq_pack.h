@@ -28,6 +28,7 @@
 
 #ifndef IQP_NO_STDINT   /* -nostdinc builds typedef the uintN_t names themselves */
 #include <stdint.h>
+#include "../gen/tg_analog_contract.h"
 #endif
 
 /* What the hook answers a ping with: which requests it knows. 0: those before the fields in a stream request (headband.h),
@@ -131,6 +132,7 @@ struct iqp_stats {
     uint32_t usb_cycles_hi;
     uint32_t paused;            /* samples not received because the receiver paused */
     uint32_t pauses;            /* how many pauses */
+#if TG_CP_LAYOUT == 2            /* the Goggles N3's hook */
     uint32_t cp_cycles_lo;      /* core cycles spent waiting for the CP job */
     uint32_t cp_cycles_hi;
     uint32_t copy_cycles_lo;    /* core cycles copying the CP output into the frame */
@@ -153,7 +155,7 @@ struct iqp_stats {
     uint32_t ch0_pk;                /* last CH0 AGC epoch envelope */
     uint32_t ch0_pg, ch0_rb;        /* CH0 page read and r25/r2d readback (for diagnostics) */
     int32_t  ch0_att_db10;          /* CH0 AGC attenuation relative to idx 4, in 0.1 dB (for the signal meter) */
-
+#endif
 };
 
 #define IQP_PROBE_MAGIC 0x52505149u   /* "IQPR" */

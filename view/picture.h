@@ -76,12 +76,8 @@ typedef struct {
     uint16_t white[2][FIELD_H];             /* per line: this field's and the one before */
     int h, lower, osd;                      /* osd > 0: the rule applies */
     int taps_h, taps_out_h;                 /* field and picture heights the tables below are for */
-    row_tap_t luma[2][PIC_H], text_taps[2][PIC_H], text_taps_opp[2][PIC_H], chroma[2][PIC_H / 2];  /* by lower */
+    row_tap_t luma[2][PIC_H], text_taps[2][PIC_H], chroma[2][PIC_H / 2];  /* by lower */
     int16_t need[2][2][PIC_H / 2];          /* [lower][osd > 0][row / 2]: picture_ready's lowest line */
-    int16_t need_flat[2][PIC_H / 2];        /* rows with the opposite text move: flat grey field with dark glyphs */
-    uint16_t hist[8];                       /* luminance histogram during the field (5-bit bins) */
-    uint32_t hist_total, luma_sum, luma_sum2;
-    int flat_dark_active;                   /* previous field was a flat grey background with dark OSD glyphs */
 } scaler_t;                                 /* one per thread of use */
 /* Before the field's first line */
 void picture_begin(scaler_t *s, const field_t *f);

@@ -836,6 +836,7 @@ static void status(int mhz) {
     const int battery = hud_battery_known();
     { radio_stats_t rs; radio_stats(&rs); __atomic_store_n(&g_ch0_att_db10, rs.ch0_att_db10, __ATOMIC_RELAXED); }
     __atomic_store_n(&g_video, video, __ATOMIC_RELAXED);
+#if TG_CAPS_DVR
     int dvr_rec = 0, dvr_err = 0; unsigned dvr_sec = 0, dvr_fr = 0; const char *dvr_file = "";
     dvr_status(&dvr_rec, &dvr_sec, &dvr_fr, &dvr_file, &dvr_err);
     char dd[320]; dvr_debug(dd, sizeof dd);
@@ -843,6 +844,11 @@ static void status(int mhz) {
              "recording=%d\ndvr_sec=%u\ndvr_frames=%u\ndvr_file=%s\ndvr_err=%d\ndvr_stats=%s\n",
              link, video, pct, n ? 100 * ok / n : 0, kept, signal_db(peak, gain), g_name, mhz,
              D.out_h == 288 ? "PAL" : "NTSC", battery, dvr_rec, dvr_sec, dvr_fr, dvr_file, dvr_err, dd);
+#else
+    snprintf(t, sizeof t, "state=viewing\nlink=%d\nvideo=%d\nnoise=%u\nsync=%u\nlines=%u\nsignal_db=%d\nchannel=%s\nfreq_mhz=%d\nstandard=%s\nhud_battery=%d\n",
+             link, video, pct, n ? 100 * ok / n : 0, kept, signal_db(peak, gain), g_name, mhz,
+             D.out_h == 288 ? "PAL" : "NTSC", battery);
+#endif
     /* It is on flash: at once when something changed, else every 3 s (the service waits 6) */
     static int was = -1, same;
     const int now = link | video << 1 | (D.out_h == 288) << 2 | battery << 3;

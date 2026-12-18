@@ -312,6 +312,7 @@ void test_reset(void)
 
 #include <dlfcn.h>
 #include "tg_sym.h"
+#include "gen/tg_analog_contract.h"
 
 static void resolve(void *h, ew_syms_t *s)
 {
@@ -385,7 +386,12 @@ int tg_mod_init(const tg_host *host)
     if (!build_ok(buf)) {
         /* The offsets above are for this one build; on anything else (N3: 29024) the
            stock-menu hooks are left alone; the entry thread below still runs the radio service. */
+#if TG_TUNE_LAYOUT == 2
         TG_LOG(H, TG_INFO, "stock menu hooks off: needs G3 fw 01.00.1600 (build 38460)");
+#else
+        TG_LOG(H, TG_WARN, "off: needs fw 01.00.1600 (build 38460)");
+        return 0;
+#endif
     } else {
         pthread_t th;
         pthread_attr_t a;

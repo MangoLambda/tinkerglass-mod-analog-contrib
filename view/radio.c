@@ -307,11 +307,13 @@ static void queue_stop(void) {
 }
 
 static int ask(const req_t *q) {
+#if TG_TUNE_LAYOUT == 2
     if (R.out_busy) {
         /* the previous request's OUT transfer may have completed without its event reaped yet */
         struct usbdevfs_urb *u = NULL;
         if (ioctl(R.fd, USBDEVFS_REAPURBNDELAY, &u) == 0 && u == &g_out) R.out_busy = 0;
     }
+#endif
     if (R.out_busy) return -1;
     R.out_req = *q;
     if (submit(&g_out, R.ep_out, &R.out_req, sizeof R.out_req) < 0) return -1;
@@ -385,6 +387,7 @@ static int chunk(const req_t *q, const req_t *next) {
     pthread_mutex_lock(&R.mu);
     R.st.ring_lost += st.lost; R.st.paused += st.paused; R.st.pauses += st.pauses;
     R.st.pack_cycles += (uint64_t)st.pack_cycles_hi << 32 | st.pack_cycles_lo; R.st.packed += st.samples; R.st.usb_cycles += (uint64_t)st.usb_cycles_hi << 32 | st.usb_cycles_lo;
+#if TG_CP_LAYOUT == 2
     R.st.cp_cycles += (uint64_t)st.cp_cycles_hi << 32 | st.cp_cycles_lo; R.st.copy_cycles += (uint64_t)st.copy_cycles_hi << 32 | st.copy_cycles_lo;
     R.st.wait_ticks += st.wait_ticks; if (st.avail_max > R.st.avail_max) R.st.avail_max = st.avail_max;
     R.st.fit_cycles += (uint64_t)st.fit_cycles_hi << 32 | st.fit_cycles_lo;
@@ -396,6 +399,7 @@ static int chunk(const req_t *q, const req_t *next) {
     R.st.dup2 = st.dup2; R.st.probe_eq_e = st.probe_eq_e; R.st.probe_eq_o = st.probe_eq_o; R.st.probe_b_nz = st.probe_b_nz;
     for (int k = 0; k < 4; k++) R.st.probe_w[k] = st.probe_w[k];
     R.st.ch0_idx = st.ch0_idx; R.st.ch0_tpl = st.ch0_tpl; R.st.ch0_steps = st.ch0_steps; R.st.ch0_pk = st.ch0_pk; R.st.ch0_pg = st.ch0_pg; R.st.ch0_rb = st.ch0_rb; R.st.ch0_att_db10 = st.ch0_att_db10;
+#endif
     R.st.ticks += st.ticks; R.st.cpt = st.cycles_per_tick;
     pthread_mutex_unlock(&R.mu);
     R.good_us = now_us();

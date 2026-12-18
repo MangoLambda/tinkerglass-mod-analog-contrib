@@ -25,7 +25,7 @@ test("settings: defaults, parsing, and each filter switch", () => {
 });
 
 // Exercise both display settings profiles without rewriting the generated header.
-// Only the four constants read by settings.c are needed in this translation unit.
+// Only the constants read by settings.c and picture.c are needed in this translation unit.
 const contract = JSON.parse(readFileSync(join(DIR, "../contract.json"), "utf8"));
 for (const platform of ["zv902", "zv300"]) {
   test(`settings: picture controls with ${platform} defaults`, () => {
@@ -35,6 +35,7 @@ for (const platform of ["zv902", "zv300"]) {
       TG_ANTS_DEFAULT: contract.ants.default[platform],
       TG_ANTS_ALL: contract.ants.all[platform],
       TG_CAPS_CP: contract.caps.cp[platform],
+      TG_CAPS_DVR: contract.caps.dvr[platform],
     };
     execFileSync("cc", [
       "-O2", "-std=gnu11", "-DCVBS_NO_NEON", "-DTG_ANALOG_CONTRACT_H",

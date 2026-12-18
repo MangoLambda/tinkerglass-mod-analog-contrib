@@ -279,7 +279,6 @@ COLD static void search_hold(uint32_t wait_ms)
 
 COLD static void pk_cal_align(void);
 #if TUNE_LAYOUT == 2
-COLD static void cal_dc_words(int enable);
 static path_align_t g_path_align;
 /* L1C2's search changes between its two channel slots every 480 ms: held while a picture is received, free while tuning
  * (held, 2 of 4 tunes after a picture and 5 in a row after a fresh load did not leave their channel, 2026-12-18). The
@@ -322,7 +321,6 @@ COLD static void restore_digital_stock(void)
     search_release();
 #if TUNE_LAYOUT == 2
     n3_hold(0u);
-    cal_dc_words(0);        /* stock RXDFE DC words before handing back to DJI O4 */
     path_align_restore(&g_path_align);  /* and its own antenna delays */
     const uint32_t cur = REG32(TUNE_SCAN_BW);
     REG32(TUNE_SCAN_BW) = (cur & 0x0000ffffu) | (5u << 16);
@@ -348,8 +346,7 @@ COLD static uint32_t tune_5g_sync(uint32_t nf, uint32_t *out_ms)
         if (REG32(TG_TUNE_HOLD_AT) == TG_TUNE_HOLD_OURS) { if (out_ms) *out_ms = 0u; return nf; }
         (void)tune_5g_sync(is_valid_nf(nf + 1u) ? nf + 1u : nf - 1u, NULL);
     }
-    pk_cal_align();         /* align 5.8 GHz path modes to 2 and switch to slow-only DC (analog-n3) */
-    cal_dc_words(1);
+    pk_cal_align();         /* align 5.8 GHz path modes to 2 */
     n3_hold(0u);            /* the search is what carries out a tune */
     __asm__ volatile("dsb sy\n\t" ::: "memory");
     const uint32_t nf0 = n3_slot0_nf(REG32(TUNE_SCAN_BW), nf, tune_cur_nf());
@@ -537,20 +534,6 @@ static void pk_antenna_scale(uint32_t peak)
  * copies into the table again; a radio start brings the calibration back. Forced mode 2 on antenna 1 gave clean pairs
  * at once (2026-12-09). */
 #define L1C_CAL_RESULT(a) (TG_CAL_RESULT_G2 + (a) * 0x24u)  /* group 2, + 0x90 receive mode, + 0x94.. taps, + 0xb0 valid */
-#if TG_CAL_LAYOUT == 2
-/* Goggles N3: the RXDFE DC-control words (L1C groups 1..3, +0x14) in SHARERAM (analog-n3, live-verified).
- * enable: slow tracking only (clear the quick 1 ms jump); disable: stock quick+slow. */
-COLD static void cal_dc_words(int enable)
-{
-    static const uint32_t dc[] = TG_CAL_DC_WORDS;
-    for (uint32_t k = 0; k < TG_CAL_DC_WORDS_COUNT; k++) {
-        const uint32_t v = REG32(dc[k]);
-        if ((v & ~(TG_CAL_DC_STOCK | 1u)) != 0u) continue;   /* sanity check: must look like a stock DC word */
-        REG32(dc[k]) = enable ? ((v & ~TG_CAL_DC_QUICK) | TG_CAL_DC_TRACK) : (v | TG_CAL_DC_STOCK);
-    }
-    __asm__ volatile("dsb sy\n\t" ::: "memory");
-}
-#endif
 #if TUNE_LAYOUT == 2
 COLD static void pk_cal_align(void) { path_align_arm(&g_path_align); path_align_apply(&g_path_align); }
 #else

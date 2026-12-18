@@ -313,6 +313,9 @@ static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t c
         if (BAND_STOCK[i]) known = word_is(tty, BAND_ADDR[i], BAND_STOCK[i]);
         else if ((known = word_at(tty, BAND_ADDR[i], &v) == 0)) fprintf(stderr, "radio: band word 0x%x was 0x%08x (not in the contract yet)\n", BAND_ADDR[i], v);
     }
+#if TG_CAL_QUICK_DC_AT
+    known = known && word_is(tty, TG_CAL_QUICK_DC_AT, TG_CAL_QUICK_DC_STOCK);
+#endif
     if (!known) { fail("unknown firmware (0x%x = 0x%08x), leaving it alone", START_SLOT, start); goto out; }
     if (fb_send(fd, NULL, hook, n) < 0) goto out;
     if (console(tty, o, sizeof o, "mc 0x%x 0x%x 0x%x", DOWNLOAD, HOOK_AT, (unsigned)(n + 0xfff) & ~0xfffu) < 0) goto out;
@@ -438,6 +441,9 @@ static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t c
 #endif
     }
     for (size_t i = 0; i < BANDS; i++) if (set_word(tty, BAND_ADDR[i], BAND_OURS[i]) < 0) goto out;
+#if TG_CAL_QUICK_DC_AT
+    if (set_word(tty, TG_CAL_QUICK_DC_AT, TG_CAL_QUICK_DC_OURS) < 0 || !word_is(tty, TG_CAL_QUICK_DC_AT, TG_CAL_QUICK_DC_OURS)) { fail("the quick DC correction stays on"); goto out; }
+#endif
     if (set_word(tty, START_SLOT, HOOK_AT | 1) < 0 || !word_is(tty, START_SLOT, HOOK_AT | 1)) goto out;
     for (size_t i = 0; i < sizeof LK_AFTER_DATA / sizeof *LK_AFTER_DATA; i++)
         if (console(tty, o, sizeof o, "mb 0x%x 0x06", LK_AFTER_DATA[i]) < 0) goto out;

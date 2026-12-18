@@ -293,9 +293,10 @@ COLD static void n3_ch0_frame(uint32_t peak, int locked);
 #if TUNE_LAYOUT == 2
 COLD static void cal_dc_words(int enable);
 static path_align_t g_path_align;
-/* L1C2's search closes the receiver every now and then: held while a picture is received. Held while tuning, the radio
- * stays on its channel: 2 of 4 tunes after a picture and up to 5 in a row after a fresh load ran into the 800 ms,
- * with the stock search all were there within 94 ms (2026-12-18). */
+/* L1C2's search changes between its two channel slots every 480 ms: held while a picture is received, free while tuning
+ * (held, 2 of 4 tunes after a picture and 5 in a row after a fresh load did not leave their channel, 2026-12-18). The
+ * hold is the search's own "same slot" branch. From OpenN3Display, as is the rule when to write it: in the middle of a
+ * change it stops the L1 core for good, so only right after a channel was reached and has settled. */
 static void n3_hold(uint32_t on)
 {
     const uint32_t from = on ? TG_TUNE_HOLD_STOCK : TG_TUNE_HOLD_OURS, to = on ? TG_TUNE_HOLD_OURS : TG_TUNE_HOLD_STOCK;
@@ -358,6 +359,11 @@ COLD static uint32_t tune_5g_sync(uint32_t nf, uint32_t *out_ms)
     seize_gate(0);
     search_release();
 #if TUNE_LAYOUT == 2
+    if (tune_cur_nf() == nf) {
+        /* there already: no change to hold after. Held, all is well; else by way of the channel next to it */
+        if (REG32(TG_TUNE_HOLD_AT) == TG_TUNE_HOLD_OURS) { if (out_ms) *out_ms = 0u; return nf; }
+        (void)tune_5g_sync(is_valid_nf(nf + 1u) ? nf + 1u : nf - 1u, NULL);
+    }
     pk_cal_align();         /* align 5.8 GHz path modes to 2 and switch to slow-only DC (analog-n3) */
     cal_dc_words(1);
     n3_hold(0u);            /* the search is what carries out a tune */
@@ -392,11 +398,11 @@ COLD static uint32_t tune_5g_sync(uint32_t nf, uint32_t *out_ms)
         __asm__ volatile("dsb sy\n\t" ::: "memory");
     }
 #endif
-#if TUNE_LAYOUT == 2
-    if (cur == nf) n3_hold(1u);
-#endif
     if (cur == nf && ms > 0u) {
         VTASK_DELAY(35); /* RFIC PLL/AGC stays muted ~15-30 ms after CUR_NF updates */
+#if TUNE_LAYOUT == 2
+        n3_hold(1u);
+#endif
     }
 #if TG_GAIN_LAYOUT == 2
     if (cur == nf) n3_ch0_on_tune();   /* tuning reprograms CH0 to stock: restore the ANT2/ANT3 gain */
@@ -724,10 +730,10 @@ static uint32_t pk_cycles_per_tick(void)
 /* Samples after the receive filter, into a ring of PK_RING_LEN */
 COLD static void pk_ring_arm(uint32_t base, uint32_t ant_mask)
 {
-    seize_gate(0);
     REG32(L1C_RXDFE_DUMP_CTL + 0x00u) = 0u;
     REG32(base + 0x38u) = 1u;
     __asm__ volatile("dsb sy\n\t" ::: "memory");
+    seize_gate(0);
     VTASK_DELAY(2);
 
     REG32(base + 0x38u) = 0u;
@@ -810,12 +816,12 @@ COLD static void hb_reset(void)
 
 COLD static void pk_ring_stop(uint32_t base)
 {
-    seize_gate(0);
     hb_reset();
     search_release();
     REG32(L1C_RXDFE_DUMP_CTL + 0x00u) = 0u;
     REG32(base + 0x38u) = 1u;
     __asm__ volatile("dsb sy\n\tisb sy\n\t" ::: "memory");
+    seize_gate(0);          /* after the dump, as OpenN3Display: O4's detector takes the receiver */
     g_pk_armed = 0u;
 }
 
@@ -1370,7 +1376,7 @@ COLD static uint8_t *pk_buffers(uint32_t flags, uint32_t *cached)
 static uint32_t g_n3_full_addr[N3_TPL_MAX], g_n3_full_o25[N3_TPL_MAX], g_n3_full_o2d[N3_TPL_MAX];
 static uint32_t g_n3_short_addr[N3_TPL_MAX], g_n3_full_n, g_n3_short_n;
 static uint32_t g_n3_lut_addr, g_n3_lut_orig[N3GAIN_LUT_LEN];
-static uint8_t  g_n3_lut_saved, g_n3_tpl_scanned, g_n3_used;
+static uint8_t  g_n3_lut_saved, g_n3_tpl_scanned, g_n3_used, g_n3_set;
 
 static int n3_gain_was_used(void) { return g_n3_tpl_scanned || g_n3_lut_saved; }
 
@@ -1420,12 +1426,29 @@ COLD static void n3_gain_scan_templates(void)
     }
 }
 
+/* The L1 core keeps making such sequences and reuses their memory: one found some seconds ago may be anything by now.
+ * Its word is looked at again right before each write. */
+static int n3_tpl_full(uint32_t t)
+{
+    return REG32(t + 8u) == 0x0780u && REG32(t + 12u) == 0x7c00u && REG32(t + 16u) == 0x2001u &&
+           REG32(t + 20u) >> 8 == 0x21u && REG32(t + 24u) >> 8 == 0x21u && REG32(t + 28u) == 0x2801u &&
+           REG32(t + 32u) >> 8 == 0x29u && REG32(t + 36u) >> 8 == 0x29u && REG32(t + 40u) == 0x0780u;
+}
+static int n3_tpl_short(uint32_t a)
+{
+    return REG32(a) >> 8 == 0x21u && REG32(a + 4u) == 0x2801u && REG32(a + 8u) >> 8 == 0x29u &&
+           REG32(a + 12u) >> 8 == 0x29u && REG32(a + 16u) == 0x0780u;
+}
+
 COLD static uint32_t n3_gain_set(uint32_t arg, uint32_t *out)
 {
+    uint32_t stale = 0u;
     n3_gain_save_lut();
-    n3_gain_scan_templates();
     uint32_t r21, r25; int custom;
     const int restore = n3gain_select(arg, &r21, &r25, &custom);
+    if (!restore && !g_n3_set) { g_n3_tpl_scanned = 0u; g_n3_full_n = g_n3_short_n = 0u; }     /* the ones there now */
+    g_n3_set = !restore;
+    n3_gain_scan_templates();
     (void)custom;
     g_n3_used = 1;
     if (g_n3_lut_saved) {
@@ -1436,6 +1459,7 @@ COLD static uint32_t n3_gain_set(uint32_t arg, uint32_t *out)
     const uint32_t hi = (r21 & 0xfeu) | 1u, lo = r21 & 0xfeu;
     for (uint32_t i = 0; i < g_n3_full_n; i++) {
         const uint32_t a = g_n3_full_addr[i];
+        if (!n3_tpl_full(a)) { stale++; continue; }
         if (restore) {
             REG32(a) = g_n3_full_o25[i];
             REG32(a + 4u) = g_n3_full_o2d[i];
@@ -1454,6 +1478,7 @@ COLD static uint32_t n3_gain_set(uint32_t arg, uint32_t *out)
         uint32_t w[3];
         n3gain_patch_short(r21, w);
         const uint32_t a = g_n3_short_addr[i];
+        if (!n3_tpl_short(a)) { stale++; continue; }
         REG32(a) = w[0];
         REG32(a + 8u) = w[1];
         REG32(a + 12u) = w[2];
@@ -1466,7 +1491,7 @@ COLD static uint32_t n3_gain_set(uint32_t arg, uint32_t *out)
         out[0] = r21 & 0xfeu;
         out[1] = r25;
         out[2] = g_n3_full_n + g_n3_short_n + (g_n3_lut_saved ? 0x1000u : 0u);
-        out[3] = 0u;
+        out[3] = stale;
     }
     return 0u;
 }

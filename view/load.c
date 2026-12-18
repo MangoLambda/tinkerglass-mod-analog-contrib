@@ -347,6 +347,17 @@ static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t c
         fprintf(stderr, "radio: N3 seize gate stub installed (%zu B)\n", sizeof stub);
     }
 #endif
+#if TG_TUNE_LAYOUT == 2
+    /* the search keeps the receiver on; its other word, the hold, is the hook's */
+    if (!word_is(tty, TG_TUNE_OPEN_AT, TG_TUNE_OPEN_STOCK) || !word_is(tty, TG_TUNE_HOLD_AT, TG_TUNE_HOLD_STOCK)) {
+        fail("the N3's search is not stock, leaving it alone");
+        goto out;
+    }
+    if (set_word(tty, TG_TUNE_OPEN_AT, TG_TUNE_OPEN_OURS) < 0 || !word_is(tty, TG_TUNE_OPEN_AT, TG_TUNE_OPEN_OURS)) {
+        fail("the N3's search did not take its word");
+        goto out;
+    }
+#endif
     if (TG_CAPS_CP && cp && cp_n >= 4) {
 #if TG_CP_LAYOUT == 2
         /* N3: CP hook at 0x7006e500, two-word idle patch at 0x70003bc4 / 0x70003bc8 */

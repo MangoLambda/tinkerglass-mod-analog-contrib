@@ -284,6 +284,34 @@ static int reset(int ms) {
     return ok ? 0 : -1;
 }
 
+#if TG_FOUR_ENABLE
+/* All four receivers on (contract.json, "four"; by LAP87, from Raven). The branch into the new code comes last. */
+static int put_words(int tty, uint32_t at, const uint32_t *w, size_t n) {
+    for (size_t i = 0; i < n; i++)
+        if (set_word(tty, at + (uint32_t)i * 4u, w[i]) < 0 || !word_is(tty, at + (uint32_t)i * 4u, w[i])) return fail("four antennas: 0x%x was not written", at + (uint32_t)i * 4u);
+    return 0;
+}
+
+static int zeros(int tty, uint32_t at, size_t n) {
+    for (size_t i = 0; i < n; i++) if (!word_is(tty, at + (uint32_t)i * 4u, 0u)) return 0;
+    return 1;
+}
+
+static int four_antennas(int tty) {
+    static const uint32_t at[] = TG_FOUR_AT, stock[] = TG_FOUR_STOCK, ours[] = TG_FOUR_OURS, sync[] = TG_FOUR_SYNC, trace[] = TG_FOUR_TRACE;
+    static const uint32_t entry[] = { TG_FOUR_ENTRY_OURS };
+    for (size_t i = 0; i < TG_FOUR_AT_COUNT; i++)
+        if (!word_is(tty, at[i], stock[i])) return fail("four antennas: 0x%x is not stock, leaving it alone", at[i]);
+    if (!word_is(tty, TG_FOUR_ENTRY_AT, TG_FOUR_ENTRY_STOCK) || !zeros(tty, TG_FOUR_SYNC_AT, TG_FOUR_SYNC_COUNT) || !zeros(tty, TG_FOUR_TRACE_AT, TG_FOUR_TRACE_COUNT))
+        return fail("four antennas: the place for the new code is not stock, leaving it alone");
+    if (put_words(tty, TG_FOUR_SYNC_AT, sync, TG_FOUR_SYNC_COUNT) < 0 || put_words(tty, TG_FOUR_TRACE_AT, trace, TG_FOUR_TRACE_COUNT) < 0) return -1;
+    for (size_t i = 0; i < TG_FOUR_AT_COUNT; i++) if (put_words(tty, at[i], &ours[i], 1) < 0) return -1;
+    if (put_words(tty, TG_FOUR_ENTRY_AT, entry, 1) < 0) return -1;
+    fprintf(stderr, "radio: all four receivers on\n");
+    return 0;
+}
+#endif
+
 #define START_RETRY_NO_CP (-2)
 
 static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t cp_n) {
@@ -325,6 +353,9 @@ static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t c
         if (!word_is(tty, HOOK_AT + (uint32_t)i, w)) { fail("the hook did not arrive whole"); goto out; }
     }
     if (stopped()) goto out;
+#if TG_FOUR_ENABLE
+    if (four_antennas(tty) < 0) goto out;
+#endif
 #if TG_SEIZE_ENABLE
     {
         static const uint32_t stub[] = TG_SEIZE_STUB_WORDS;

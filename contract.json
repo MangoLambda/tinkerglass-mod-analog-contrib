@@ -130,6 +130,20 @@
     "default": { "zv902": 2, "zv300": 1 },
     "meters": { "zv902": 1, "zv300": 0 }
   },
+  "four": {
+    "$comment": "Goggles N3, 01.00.0900: the stock radio runs receivers 2 and 3 of four. These words, in the radio's RAM only and written by view/load.c before it starts, turn on all four. By LAP87, from Raven (raven-analog/raven#73 and #74, AGPL-3.0-or-later). at/stock/ours: receiver counts, masks, RF calibration and source index in L1C2 and BLLK, and the call into the log queue. sync: copies four receivers' counters instead of two, entered from entry_at. trace: drops a log record while its queue is busy, else the radio asserts; the two belong together. Every stock word is checked first. Not needed on zv902, which runs all four.",
+    "enable": { "zv902": 0, "zv300": 1 },
+    "at": { "zv902": [0], "zv300": [1929571508, 1896011020, 1929553888, 1929495056, 1929495088, 1929496684, 1929496764, 1929499256, 1929490096, 1896042808, 1895879176, 1896108564, 1896108568] },
+    "stock": { "zv902": [0], "zv300": [2073434308, 2072844420, 1174947330, 1890075400, 1126187148, 4170007560, 4170007616, 1088457008, 17365141, 68810896, 1879701520, 4026558464, 47811] },
+    "ours": { "zv902": [0], "zv300": [637802692, 621025412, 1198540296, 1890066447, 537870476, 4169998351, 4169998351, 1088430095, 323663, 1044559, 3204466255, 4027017216, 47635] },
+    "sync_at": { "zv902": 0, "zv300": 1896138216 },
+    "sync": { "zv902": [0], "zv300": [1174582320, 536917619, 1662056000, 50459330, 807467091, 807467074, 341111360, 67171010, 1075902548, 1086126292, 1075902529, 3208125157, 2997697793, 3641126160, 1662056000, 50459330, 1075902531, 1075902530, 2998939649, 3688572932, 3157309027, 18288] },
+    "trace_at": { "zv902": 0, "zv300": 1896138304 },
+    "trace": { "zv902": [0], "zv300": [2973807633, 2972936195, 1784441368, 3506586272, 1117022364, 3155743234, 1198530560, 587316241, 3097425913, 0] },
+    "entry_at": { "zv902": 0, "zv300": 1896014040 },
+    "entry_stock": { "zv902": 0, "zv300": 3061007874 },
+    "entry_ours": { "zv902": 0, "zv300": 3129405470 }
+  },
   "stock_menu": {
     "$comment": "DJI's UI (libew_gls.so) of the one build each platform is supported with: ro.build.version.incremental, and from __vmt_DuStatusMenuUavSwitchItemMenuDataSource the GOT slots of DuStatusMenuUavSwitchDataSource_OnSetToSetUavType, _onCommit and of __vmt_MxMessageBoxMessageBox (aircraft_switch.c). Each slot is checked against its symbol before anything is written. The fields of DJI's objects that stock_ui.c and aircraft_switch.c use are the same in both builds (every function compared, 2026-12-18).",
     "build": { "zv902": "38460", "zv300": "29024" },

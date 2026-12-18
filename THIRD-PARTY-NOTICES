@@ -41,3 +41,12 @@ combined work uses section 13. No additional linking permission is claimed.
 
 hook/n3_path_align.h and test/n3_path_align_test.c are n3_path_align.h and
 test_n3_path_align.c from the same revision (GPL-3.0-or-later), changed.
+
+===================================================================
+Raven
+===================================================================
+https://github.com/raven-analog/raven (AGPL-3.0-or-later)
+
+The words in contract.json ("four") that turn on all four receivers of the
+Goggles N3's radio, and the order view/load.c checks and writes them in,
+are LAP87's work (raven-analog/raven#73 and #74).

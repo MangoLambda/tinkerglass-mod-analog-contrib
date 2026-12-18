@@ -186,6 +186,19 @@
     "spi": "/dev/slave_nrf52810_rx",
     "up_ms": 60000
   },
+  "panel": {
+    "$comment": "The panel's timing as DJI's display driver takes it (view/screen.c, view/pace.h). words: kHz; pixels shown, sync from, sync to, all, skew; the same of the rows; flags. h and v: ours for NTSC, with blanking. blank: rows from the vertical sync to the first one shown. v_min, v_max, h_min: what is tried for the camera's rate. own_hz: what the panel does by itself. zv902: an OLED of 100 Hz. zv300: an LCD of 60 Hz, its words read on 01.00.0900 (2026-12-18); ours were never set there, so chase is 0: whole fields, the panel left alone.",
+    "chase": { "zv902": 1, "zv300": 0 },
+    "words": { "zv902": [237600, 1920, 2040, 2084, 3465, 0, 1080, 1128, 1130, 1144, 0, 0, 0], "zv300": [148500, 1920, 2110, 2112, 2200, 0, 1080, 1093, 1095, 1126, 0, 0, 0] },
+    "khz": { "zv902": 237600, "zv300": 148500 },
+    "h": { "zv902": 3465, "zv300": 2200 },
+    "v": { "zv902": 1144, "zv300": 1126 },
+    "blank": { "zv902": 16, "zv300": 33 },
+    "h_min": { "zv902": 0, "zv300": 2180 },
+    "v_min": { "zv902": 1112, "zv300": 1112 },
+    "v_max": { "zv902": 1320, "zv300": 1200 },
+    "own_hz": { "zv902": 100, "zv300": 60 }
+  },
   "clock": {
     "$comment": "The panel's pixel clock (view/trim.c): media0_pll, a PLL with a 24-bit fraction, found through the device tree. Only its fraction is written, through /dev/mem, by no more than most_ppm either way: that is the range the picture's clock follows the camera in (view/pace.h). version is the kernel driver's name for this PLL's register layout (dji,clk-version); with another one, or without the mark that the kernel leaves the PLL's rate alone (fixed), nothing is written.",
     "node": "/proc/device-tree/clocks/media0_pll",

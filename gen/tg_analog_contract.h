@@ -156,6 +156,18 @@
 #define TG_GFSK_SPI "/dev/slave_nrf52810_rx"
 #define TG_GFSK_UP_MS 60000
 
+#define TG_PANEL_CHASE 1
+#define TG_PANEL_WORDS_COUNT 13
+#define TG_PANEL_WORDS { 237600, 1920, 2040, 2084, 3465, 0, 1080, 1128, 1130, 1144, 0, 0, 0 }
+#define TG_PANEL_KHZ 237600
+#define TG_PANEL_H 3465
+#define TG_PANEL_V 1144
+#define TG_PANEL_BLANK 16
+#define TG_PANEL_H_MIN 0
+#define TG_PANEL_V_MIN 1112
+#define TG_PANEL_V_MAX 1320
+#define TG_PANEL_OWN_HZ 100
+
 #define TG_CLOCK_NODE "/proc/device-tree/clocks/media0_pll"
 #define TG_CLOCK_REFERENCE "/proc/device-tree/clocks/clk_tcxo/clock-frequency"
 #define TG_CLOCK_MEM "/dev/mem"

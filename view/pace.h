@@ -23,13 +23,14 @@
 #include <string.h>
 #include "../gen/tg_analog_contract.h"
 
-#define PACE_PIXELS  237.6              /* a us */
+#define PACE_PIXELS  (TG_PANEL_KHZ / 1e3)       /* a us */
 #define PACE_ROWS    1080
-#define PACE_BLANK   16                 /* rows from the vertical sync to the first one shown; seen on the panel: right to 0.1 ms */
-#define PACE_H       3465               /* with blanking: 59.94 Hz */
-#define PACE_V       1144
-#define PACE_V_MIN   1112               /* what is tried; the panel's own 100 Hz have 1112 */
-#define PACE_V_MAX   1320
+#define PACE_BLANK   TG_PANEL_BLANK                 /* rows from the vertical sync to the first one shown; seen on the panel: right to 0.1 ms */
+#define PACE_H       TG_PANEL_H               /* with blanking: 59.94 Hz */
+#define PACE_V       TG_PANEL_V
+#define PACE_V_MIN   TG_PANEL_V_MIN     /* what is tried */
+#define PACE_V_MAX   TG_PANEL_V_MAX
+#define PACE_H_MIN   TG_PANEL_H_MIN
 
 #define PACE_AHEAD   1000.0             /* aim: the latest rows are written this long before they are shown. Measured: a field's latest
                                          * rows come 0.5 ms later than the aim is counted from in 0.6 % of the fields, 0.75 ms in 0.1 %,
@@ -119,6 +120,7 @@ static inline void pace_timing(const pace_t *p, int *h, int *v) {
     for (int i = PACE_V_MIN; i <= PACE_V_MAX; i++) {
         /* with a clock that follows, the rows' time counts: what the panel's differs by, the lower rows wait longer */
         for (double k = p->lock ? floor(want / i) : ceil(want / i), n = 0; n < (p->lock ? 2 : 1); n++, k++) {
+            if (k < PACE_H_MIN) continue;
             const double ppm = (k * i / want - 1) * 1e6, rows = fabs(k / PACE_PIXELS - pace_in(p)) * p->rows;
             const double cost = p->lock ? (fabs(ppm) > PACE_FIT ? 1e9 + fabs(ppm) : rows + fabs(ppm)) : ppm * 150 + rows / 2;
             if (cost < best) { best = cost; *h = (int)k; *v = i; }

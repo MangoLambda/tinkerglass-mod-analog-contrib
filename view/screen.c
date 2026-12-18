@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* DJI's HAL as PC Display uses it (mods/pcdisplay/bridge/dispout.c and hwdec.c, which say where
  * each offset comes from), reduced to one NV12 plane fed from the CPU. */
+#include "../gen/tg_analog_contract.h"
 #include "screen.h"
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -193,14 +194,14 @@ static int make_buffers(int w, int h) {
 
 /* kHz; pixels: shown, sync from, to, all; skew; rows: the same; flags */
 enum { T_WORDS = 13, T_H = 4, T_VSYNC = 7, T_VSYNC_END = 8, T_V = 9 };
-static const uint32_t NTSC[T_WORDS] = { 237600, 1920, 2040, 2084, 3465, 0, 1080, 1128, 1130, 1144, 0, 0, 0 };
+static const uint32_t NTSC[T_WORDS] = TG_PANEL_WORDS;
 
-/* Blank rows are added before the sync: from there to the first row shown it stays 16 */
+/* Blank rows are added before the sync: from there to the first row shown it stays TG_PANEL_BLANK */
 static int timing_set(int h, int v) {
     uint32_t w[64] = { 0 };
     memcpy(w, NTSC, sizeof NTSC);
     w[T_H] = (uint32_t)h; w[T_V] = (uint32_t)v;
-    w[T_VSYNC] = (uint32_t)v - 16; w[T_VSYNC_END] = (uint32_t)v - 14;
+    w[T_VSYNC] = (uint32_t)v - TG_PANEL_BLANK; w[T_VSYNC_END] = (uint32_t)v - TG_PANEL_BLANK + NTSC[T_VSYNC_END] - NTSC[T_VSYNC];
     if (H.timing_set(S.disp, w)) return -1;
     S.h = h; S.v = v;
     return 0;
@@ -217,6 +218,7 @@ static int mode_set(uint32_t mode) { uint32_t w[64] = { mode }; return H.mode_se
 static void timing_open(void) {
     uint32_t w[64] = { 0 };
     S.h = S.v = 0;
+    if (!TG_PANEL_CHASE) return;        /* never tried with this panel: left as it is */
     S.mode = H.mode_get(S.disp, w) || w[0] == MODE_OWN ? MODE_PANEL : w[0];
     memset(w, 0, sizeof w);
     if (H.timing_get(S.disp, w)) return;
@@ -229,9 +231,9 @@ static void timing_open(void) {
         fprintf(stderr, "screen: unknown timing: %u kHz, %u of %u, %u of %u\n", w[0], w[1], w[T_H], w[6], w[T_V]);
         return;
     }
-    /* near 59.94 Hz: DJI's, or ours from a run that was killed; 50 Hz with our blanking: ours. Else 100 Hz, the panel's own */
+    /* near 59.94 Hz: DJI's, or ours from a run that was killed; 50 Hz with our blanking: ours. Else the panel's own */
     const double hz = NTSC[0] * 1e3 / ((double)w[T_H] * w[T_V]);
-    if ((fabs(hz - 59.94) < 0.6 || fabs(hz - 50) < 0.5) && w[T_VSYNC] + 16 == w[T_V]) { S.h = (int)w[T_H]; S.v = (int)w[T_V]; return; }
+    if ((fabs(hz - 59.94) < 0.6 || fabs(hz - 50) < 0.5) && w[T_VSYNC] + TG_PANEL_BLANK == w[T_V]) { S.h = (int)w[T_H]; S.v = (int)w[T_V]; return; }
     timing_set((int)NTSC[T_H], (int)NTSC[T_V]);
 }
 

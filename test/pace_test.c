@@ -59,7 +59,7 @@ static result_t fly(double phase, double skew, double known, double field, doubl
             pace_begin(&p);                     /* the next field does not wait for the panel */
             const double at = p.at;
             pace_set(&p);
-            CHECK(p.h > 2950 && p.h < 4300 && p.v >= PACE_V_MIN && p.v <= PACE_V_MAX, "%d x %d", p.h, p.v);
+            CHECK(p.h > PACE_H * 0.852 && p.h < PACE_H * 1.241 && p.h >= PACE_H_MIN && p.v >= PACE_V_MIN && p.v <= PACE_V_MAX, "%d x %d", p.h, p.v);
             const double T = pace_period(&p) * slow;
             vs = at + ceil((f + 25000 - at) / T) * T + (rnd() - 0.3) * 1000 + g_miss;
             r.sets++;
@@ -105,6 +105,10 @@ static result_t fly(double phase, double skew, double known, double field, doubl
     return r;
 }
 
+/* The Goggles N3's panel leaves little room around the picture (PACE_H_MIN), so fewer pairs of factors: without a clock that
+ * follows, the nearest is up to 16 ppm off instead of 3, and in ten minutes the panel is set up to twice more, with no late rows. With one it is all the same. */
+static const int few = PACE_H_MIN > 0;
+
 int main(void) {
     const double NTSC = 1001e6 / 60000, PAL = 20000;
     for (int pal = 0; pal < 2; pal++) for (int k = 0; k < 12; k++) for (int d = -2; d <= 2; d++) {
@@ -112,11 +116,11 @@ int main(void) {
         const double ppm = d * 20e-6;
         /* a known skew: set once, good for ten minutes */
         result_t r = fly(k * field / 12, ppm, ppm, field * (1 + d * 13e-6), 500, 600);
-        CHECK(r.sets == 1 && !r.late, "phase %d, %d: set %d times, %d late, %.0f..%.0f", k, d, r.sets, r.late, r.low, r.high);
-        CHECK(r.high < 5000, "phase %d, %d: up to %.0f ahead", k, d, r.high);
+        CHECK(r.sets <= 1 + 2 * few && !r.late, "phase %d, %d: set %d times, %d late, %.0f..%.0f", k, d, r.sets, r.late, r.low, r.high);
+        CHECK(r.high < (few ? 9000 : 5000), "phase %d, %d: up to %.0f ahead", k, d, r.high);
         /* goggles that are new to it: at most once more */
         r = fly(k * field / 12, ppm, 0, field, 500, 300);
-        CHECK(r.sets <= 2 && !r.off && r.late < 200, "phase %d, skew %.0f ppm: set %d times, %d late", k, ppm * 1e6, r.sets, r.late);
+        CHECK(r.sets <= 2 + few && !r.off && r.late < 200, "phase %d, skew %.0f ppm: set %d times, %d late", k, ppm * 1e6, r.sets, r.late);
     }
     /* the skew from the frames' arrival: a guess is soon corrected, what is known stays, a gain change (a gap of unknown
      * length) does no harm */
@@ -191,7 +195,7 @@ int main(void) {
     /* cameras without interlace: 262 or 263 lines in every field */
     for (int l = 262; l <= 263; l++) {
         const result_t r = fly(5000, 18e-6, 18e-6, NTSC * l / 262.5, 500, 300);
-        CHECK(r.sets == 1 && !r.late, "%d lines: set %d times, %d late, %.0f..%.0f", l, r.sets, r.late, r.low, r.high);
+        CHECK(r.sets <= 1 + few && !r.late, "%d lines: set %d times, %d late, %.0f..%.0f", l, r.sets, r.late, r.low, r.high);
     }
     /* a clock that follows: from a cold camera the margin is at the aim after two minutes and stays there for a quarter of
      * an hour, the panel is set once, and no more fields have late rows than the measured scatter gives at that aim. A
@@ -254,7 +258,7 @@ int main(void) {
     for (int pal = 0; pal < 2; pal++) for (int k = 0; k < 12; k++) {
         const double field = pal ? PAL : NTSC;
         const result_t r = fly(k * field / 12, 18e-6, 18e-6, field, 500, 300);
-        CHECK(r.sets == 1 && !r.late && r.high < 5000, "window %s phase %d: set %d times, %d late, %.0f..%.0f", pal ? "PAL" : "NTSC", k, r.sets, r.late, r.low, r.high);
+        CHECK(r.sets <= 1 + few && !r.late && r.high < (few ? 9000 : 5000), "window %s phase %d: set %d times, %d late, %.0f..%.0f", pal ? "PAL" : "NTSC", k, r.sets, r.late, r.low, r.high);
     }
     /* the same window with a clock that follows: the panel runs down its rows faster than they come in, so the lowest decide */
     g_lock = g_real = g_cold = 1;

@@ -411,9 +411,6 @@ static void field_end(uint64_t t_us) {
     g_jumps += V.jumps; g_steps += V.steps; g_lines += lines;
     V.jumps = V.steps = 0;
     V.synced += (unsigned)clear;
-#if TG_TUNE_LAYOUT == 2
-    if (clear) radio_clear_field();
-#endif
     if (!clear || !K.done) K.have = 0;
     if (g_bad == GONE_AFTER) {
         K.r.n = 0;
@@ -502,9 +499,8 @@ static int g_gain, g_auto = 1;
 static uint32_t g_flags;                /* the stream's, IQP_F_* */
 
 /* the frames' peak (full scale 2047) less the gain it was taken at: not an RSSI */
-static int g_ch0_att_db10;              /* CH0 AGC attenuation (0.1 dB), published by the hook; restores the meter */
 static int signal_db(int peak, int gain) {
-    return (int)lrint(20 * log10((peak < 1 ? 1 : peak) / 2047.0)) - gain - 30 + (g_ch0_att_db10 + (g_ch0_att_db10 >= 0 ? 5 : -5)) / 10;
+    return (int)lrint(20 * log10((peak < 1 ? 1 : peak) / 2047.0)) - gain - 30;
 }
 
 /* A frame's four antenna powers, for radio.log and the HUD; `frames` in about 70 ms */
@@ -658,18 +654,12 @@ static void report(double s) {
 uint64_t g_lost;
 static struct { uint32_t min, max, n; uint64_t sum; } g_level;     /* the frames' peak, full scale 2047 */
 
-#if TG_TUNE_LAYOUT == 2
-#define GAIN_FAST_START (-19)           /* N3: analog-n3's dual-antenna default (RFIC index 6); +20 dB indexes to the table's
-                                           maximum and overloads a nearby VTX into sync bars */
-#else
 #define GAIN_FAST_START 20              /* dB: a window with the external amplifiers on, which the radio can follow the level in */
-#endif
 #define LED_AGAIN (GAIN_RATE / 20)      /* 50 ms: once it has followed it, its stopping means that a chip did not answer */
 #define LED_AFTER (GAIN_RATE / 2)       /* samples, 0.5 s: what the radio may take to find a window it can follow the level in */
 static void flight_log(const char *f, ...);
 static void gain_follow(const radio_frame_t *r) {
     const struct iqp_frame_hdr *h = &r->u.h;
-    if (TG_GAIN_LAYOUT == 2) return;    /* the Goggles N3's hook sets CH0's, the antennas'. The gain command drives CH1 */
     static int waited;
     if (r->led) {
         g_gain = r->gain;
@@ -817,7 +807,6 @@ static void status(int mhz) {
     const video_second_t sec = { .fields = n, .clear = ok, .noise = pct, .syncs = l, .on_time = kept };
     const int locking = g_fields < 60, video = video_next(&v, &sec, locking), link = video_link(&sec, locking);
     const int battery = hud_battery_known();
-    { radio_stats_t rs; radio_stats(&rs); __atomic_store_n(&g_ch0_att_db10, rs.ch0_att_db10, __ATOMIC_RELAXED); }
     __atomic_store_n(&g_video, video, __ATOMIC_RELAXED);
 #if TG_CAPS_DVR
     int dvr_rec = 0, dvr_err = 0; unsigned dvr_sec = 0, dvr_fr = 0; const char *dvr_file = "";
@@ -890,7 +879,6 @@ static void flight_report(int mhz, uint64_t t, uint64_t start) {
     pthread_mutex_lock(&C.mu);
     const int pk = g_peak[g_ant], pk_gain = g_peak_gain[g_ant];
     pthread_mutex_unlock(&C.mu);
-    __atomic_store_n(&g_ch0_att_db10, r.ch0_att_db10, __ATOMIC_RELAXED);
     const double rate = RADIO_RATE * s;
     const unsigned one = __atomic_load_n(&g_pairs[0], __ATOMIC_RELAXED) - single0, two = __atomic_load_n(&g_pairs[1], __ATOMIC_RELAXED) - pair0;
     double ap[4], at = 0;
@@ -913,8 +901,7 @@ static void flight_report(int mhz, uint64_t t, uint64_t start) {
     single0 += one; pair0 += two;
     char n3[128] = "";
 #if TG_CP_LAYOUT == 2
-    snprintf(n3, sizeof n3, " | cp %.1f, align %x | ch0=%u/%x steps=%u level=%u pg=%x rb=%04x", r.packed > r0.packed ? (double)(r.cp_cycles - r0.cp_cycles) / (r.packed - r0.packed) : 0,
-             r.align, r.ch0_idx, r.ch0_tpl, r.ch0_steps, r.ch0_pk, r.ch0_pg, r.ch0_rb);
+    snprintf(n3, sizeof n3, " | cp %.1f, align %x, gain set again %u", r.packed > r0.packed ? (double)(r.cp_cycles - r0.cp_cycles) / (r.packed - r0.packed) : 0, r.align, r.gain_again);
 #endif
     flight_log("t=%.0f %d MHz bw=%s fields/s=%.1f synced=%u%% noise=%.1f%% weak=%d signal_db=%d gain=%d | lost: decoder %.2f%% ring %.2f%% "
                "pauses %u (%.0f ms) | gain changes %u, restarts %u | hook %.1f cycles/sample, usb %.1f | pairs %u%%%s%s",

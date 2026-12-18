@@ -37,8 +37,7 @@ typedef struct {
     /* from the radio's reports: samples lost to its ring and to its pauses, pauses, gain changes, the packer's
      * cycles, and how long the stream had been silent when it last broke */
     uint64_t ring_lost, paused, pack_cycles, packed, usb_cycles, cp_cycles;
-    uint32_t align, ch0_idx, ch0_tpl, ch0_steps, ch0_pk, ch0_pg, ch0_rb;       /* the Goggles N3's hook (struct iqp_stats) */
-    int ch0_att_db10;
+    uint32_t align, gain_again;         /* the Goggles N3's hook (struct iqp_stats) */
     uint32_t pauses, gains, silent_ms;
 } radio_stats_t;
 
@@ -59,9 +58,6 @@ void radio_gain_again(int db);          /* with a new window even if it is the g
 /* The oldest frame not taken yet (NULL after timeout_ms); valid until radio_done(). */
 radio_frame_t *radio_next(int timeout_ms);
 void radio_done(void);
-#if TG_TUNE_LAYOUT == 2
-void radio_clear_field(void);
-#endif
 /* Where the picture's fields are, so that the radio can look at the headband's antennas in the blanking (headband.h):
  * line 0 of one at `at` in the stream `run`, one every `len16` * 16 samples, or HB_NONE, HB_FREE */
 void radio_fields(uint32_t run, uint32_t at, uint32_t len16);

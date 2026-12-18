@@ -101,7 +101,7 @@ struct iqp_frame_hdr {
 #define IQP_F_FAST_GAIN 0x100000u /* with IQP_F_HOLD: the hook follows the level itself (fastgain.h). Each frame's `shift`
                                      is then its samples' gain in dB + IQP_GAIN_ZERO, or 0 while the hook leaves the gain alone */
 #define IQP_F_CP_OFFLOAD 0x200000u /* with IQP_F_FOUR: run 4-antenna MRC on Sparrow2 CP core and send IQP_FMT_IQ8_MRC4 (4x less USB) */
-#define IQP_F_N3_LOCKED 0x800000u /* Goggles N3: the decoder saw a clear field within 500 ms */
+#define CMD_N3_GAIN 45u         /* Goggles N3: a0 = the gain in dB, kept and set at once */
 #define IQP_GAIN_ZERO   100
 #define IQP_GAIN_LEAST  16        /* below: a packing shift, from a hook of before this flag that is still in the radio.
                                      The lowest gain is about 34 */
@@ -135,12 +135,7 @@ struct iqp_stats {
     uint32_t cp_cycles_lo;      /* the CP's, combining */
     uint32_t cp_cycles_hi;
     uint32_t align;             /* bit 0: every sample twice, then 4 bits each: n3_path_align.h's report, the delay modes it found of both antennas */
-    uint32_t ch0_idx;               /* N3 CH0 (ANT2/ANT3) gain table index, 0 = not programmed yet */
-    uint32_t ch0_tpl;               /* 0x10000 | r25<<8 | r2d the CH0 templates are patched to */
-    uint32_t ch0_steps;             /* CH0/AGC gain writes confirmed by readback */
-    uint32_t ch0_pk;                /* last CH0 AGC epoch envelope */
-    uint32_t ch0_pg, ch0_rb;        /* CH0 page read and r25/r2d readback (for diagnostics) */
-    int32_t  ch0_att_db10;          /* CH0 AGC attenuation relative to idx 4, in 0.1 dB (for the signal meter) */
+    uint32_t gain_again;        /* times the radio chip had lost the gain we set */
 #endif
 };
 

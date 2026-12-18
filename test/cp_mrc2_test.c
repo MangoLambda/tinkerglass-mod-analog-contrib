@@ -47,7 +47,7 @@ static double steps_rms(int pulses, unsigned span)
     static cp_mrc2_t m;
     memset(&m, 0x55, sizeof m);
     cp_mrc2_reset(&m);
-    for (unsigned at = 0; at < N; at += span) cp_mrc2_run(&m, two + 2 * at, N - at < span ? N - at : span, out + 2 * at);
+    for (unsigned at = 0; at < N; at += span) cp_mrc2_run(&m, two + 2 * at, N - at < span ? N - at : span, 1536, out + 2 * at);
     double s = 0, was = 0; unsigned n = 0;
     for (unsigned k = 0; k < N; k++) {
         const double e = remainder(atan2((int8_t)out[2 * k + 1], (int8_t)out[2 * k]) - truth[k], TWO_PI), d = remainder(e - was, TWO_PI);
@@ -91,11 +91,18 @@ int main(void)
     printf("offset steps and pulses: %.3f, without %.3f\n", stepped, unequal);
     CHECK(stepped < unequal * 1.06, "offset steps cost %.2f dB", 20 * log10(stepped / unequal));
 
+    /* the peak and what reaches the top, without the blanking pulses */
+    static cp_mrc2_t g;
+    cp_mrc2_reset(&g);
+    uint32_t pk = 0;
+    for (unsigned at = 0; at + 8176 <= N; at += 8176) pk = cp_mrc2_run(&g, two + 2 * at, 8176, 700, out);
+    CHECK(pk > 600 && pk < 900 && g.full > 0 && g.full < g.looked / 4, "peak %u, %u of %u", pk, g.full, g.looked);
+
     /* nothing wraps at full scale, whatever the weights were before */
     signal_make(10, 10, 0, 1, 0, 0);
     static cp_mrc2_t m;
     cp_mrc2_reset(&m);
-    cp_mrc2_run(&m, two, 8176, out);
+    cp_mrc2_run(&m, two, 8176, 1536, out);
     for (int a = 0; a < 2; a++) CHECK(abs(m.wr[a]) + abs(m.wi[a]) <= (int)CP2_SUM, "weights %d %d", m.wr[a], m.wi[a]);
     CHECK(abs(m.wr[0]) + abs(m.wi[0]) + abs(m.wr[1]) + abs(m.wi[1]) <= (int)CP2_SUM + 4, "weights too big");
     cp_mrc2_ctx_t c = { .w = { cp2_pair(m.wr[0], -m.wi[0]), cp2_pair(m.wi[0], m.wr[0]), cp2_pair(m.wr[1], -m.wi[1]), cp2_pair(m.wi[1], m.wr[1]) }, .b = { 2048, 2048 } };

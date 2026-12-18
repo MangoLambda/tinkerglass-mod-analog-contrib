@@ -26,10 +26,8 @@
 #include "../view/headband.h"
 #include "cp_mrc4.h"
 #include "cp_offload.h"
-#include "n3gain.h"
 #if TG_TUNE_LAYOUT == 2
 #include "n3_scan_slot.h"
-#include "n3_agc_step.h"
 #include "n3_path_align.h"
 #endif
 #include "iq_pack_lut.h"
@@ -280,15 +278,6 @@ COLD static void search_hold(uint32_t wait_ms)
 #endif
 
 COLD static void pk_cal_align(void);
-#if TG_GAIN_LAYOUT == 2
-COLD static uint32_t n3_gain_set(uint32_t arg, uint32_t *out);
-static int n3_gain_was_used(void);
-COLD static void n3_ch0_on_tune(void);
-COLD static void n3_ch0_restore(void);
-COLD static void n3_ch0_stream_init(void);
-static int32_t n3_ch0_atten_db10(void);
-COLD static void n3_ch0_frame(uint32_t peak, int locked);
-#endif
 #if TUNE_LAYOUT == 2
 COLD static void cal_dc_words(int enable);
 static path_align_t g_path_align;
@@ -330,10 +319,6 @@ COLD static uint32_t set_bw_code(uint32_t bw)
 COLD static void restore_digital_stock(void)
 {
     seize_gate(0);
-#if TG_GAIN_LAYOUT == 2
-    if (n3_gain_was_used()) (void)n3_gain_set(N3GAIN_RESTORE_ARG, NULL);
-    n3_ch0_restore();
-#endif
     search_release();
 #if TUNE_LAYOUT == 2
     n3_hold(0u);
@@ -403,9 +388,6 @@ COLD static uint32_t tune_5g_sync(uint32_t nf, uint32_t *out_ms)
         n3_hold(1u);
 #endif
     }
-#if TG_GAIN_LAYOUT == 2
-    if (cur == nf) n3_ch0_on_tune();   /* tuning reprograms CH0 to stock: restore the ANT2/ANT3 gain */
-#endif
     if (out_ms) *out_ms = ms;
     return cur;
 }
@@ -1353,400 +1335,6 @@ COLD static uint8_t *pk_buffers(uint32_t flags, uint32_t *cached)
 #define L1C_GAIN_WORD(i) (TG_GAIN_L1C_GAIN_WORD + 4u * (i))
 #define L1C_GAIN_TABLE   TG_GAIN_L1C_GAIN_TABLE   /* points to the band's table in shared memory, a word a step */
 
-#if TG_GAIN_LAYOUT == 2
-/* Goggles N3 RFIC RX gain (analog-n3 g3_set_rx_gain): 17-word 5.8 GHz LUT driven by L1C, CH0 SPI
- * templates in DTCM and live CH1 SPI registers. CH0 reads all-zero on N3; only CH1 is driven. */
-#define N3_TPL_MAX    TG_GAIN_N3_TPL_MAX
-static uint32_t g_n3_full_addr[N3_TPL_MAX], g_n3_full_o25[N3_TPL_MAX], g_n3_full_o2d[N3_TPL_MAX];
-static uint32_t g_n3_short_addr[N3_TPL_MAX], g_n3_full_n, g_n3_short_n;
-static uint32_t g_n3_lut_addr, g_n3_lut_orig[N3GAIN_LUT_LEN];
-static uint8_t  g_n3_lut_saved, g_n3_tpl_scanned, g_n3_used, g_n3_set;
-
-static int n3_gain_was_used(void) { return g_n3_tpl_scanned || g_n3_lut_saved; }
-
-COLD static void n3_spi_write(uint32_t reg, uint32_t val)
-{
-    const uint32_t base = TG_GAIN_SPI_CH1;
-    REG32(base + TG_GAIN_N3_SPI_REG_W1) = TG_GAIN_N3_SPI_MODE_WR;
-    REG32(base + TG_GAIN_N3_SPI_REG_W2) = ((reg & 0x7fffu) << 8) | (val & 0xffu);
-    __asm__ volatile("dsb sy\n\t" ::: "memory");
-    REG32(base + TG_GAIN_N3_SPI_REG_GO) = TG_GAIN_N3_SPI_TRG;
-    for (uint32_t t = 0; t < 4000u; t++) if (REG32(base + TG_GAIN_N3_SPI_REG_DONE) & 2u) break;
-    REG32(base + TG_GAIN_N3_SPI_REG_ACK) = 2u;
-}
-
-COLD static void n3_gain_save_lut(void)
-{
-    if (g_n3_lut_saved) return;
-    uint32_t lut = REG32(TG_GAIN_L1C_GAIN_TABLE);
-    if (lut < TG_GAIN_LUT_RANGE_LO || lut > TG_GAIN_LUT_RANGE_HI || (lut & 3u) != 0u) lut = TG_GAIN_LUT_FALLBACK;
-    if (REG32(lut) == 0x16u && REG32(lut + 4u) == 0x15u && REG32(lut + 8u) == 0x14u) {
-        g_n3_lut_addr = lut;
-        for (uint32_t i = 0; i < N3GAIN_LUT_LEN; i++) g_n3_lut_orig[i] = REG32(lut + i * 4u);
-        g_n3_lut_saved = 1;
-    }
-}
-
-COLD static void n3_gain_scan_templates(void)
-{
-    if (g_n3_tpl_scanned) return;
-    g_n3_tpl_scanned = 1;
-    for (uint32_t a = TG_GAIN_N3_TPL_SCAN_LO; a <= TG_GAIN_N3_TPL_SCAN_HI; a += 4u) {
-        if (REG32(a) != 0x217cu) continue;
-        if (a >= TG_GAIN_N3_TPL_SCAN_LO + 0x18u &&
-            REG32(a - 16u) == 0x0780u && REG32(a - 12u) == 0x7c00u && REG32(a - 8u) == 0x2001u &&
-            REG32(a - 4u) == 0x217du && REG32(a + 4u) == 0x2801u && REG32(a + 8u) == 0x297du &&
-            REG32(a + 12u) == 0x297cu && REG32(a + 16u) == 0x0780u) {
-            if (g_n3_full_n < N3_TPL_MAX) {
-                const uint32_t idx = g_n3_full_n++;
-                g_n3_full_addr[idx] = a - 24u;
-                g_n3_full_o25[idx] = REG32(a - 24u);
-                g_n3_full_o2d[idx] = REG32(a - 20u);
-            }
-        } else if (REG32(a + 4u) == 0x2801u && REG32(a + 8u) == 0x297du &&
-                   REG32(a + 12u) == 0x297cu && REG32(a + 16u) == 0x0780u) {
-            if (g_n3_short_n < N3_TPL_MAX) g_n3_short_addr[g_n3_short_n++] = a;
-        }
-    }
-}
-
-/* The L1 core keeps making such sequences and reuses their memory: one found some seconds ago may be anything by now.
- * Its word is looked at again right before each write. */
-static int n3_tpl_full(uint32_t t)
-{
-    return REG32(t + 8u) == 0x0780u && REG32(t + 12u) == 0x7c00u && REG32(t + 16u) == 0x2001u &&
-           REG32(t + 20u) >> 8 == 0x21u && REG32(t + 24u) >> 8 == 0x21u && REG32(t + 28u) == 0x2801u &&
-           REG32(t + 32u) >> 8 == 0x29u && REG32(t + 36u) >> 8 == 0x29u && REG32(t + 40u) == 0x0780u;
-}
-static int n3_tpl_short(uint32_t a)
-{
-    return REG32(a) >> 8 == 0x21u && REG32(a + 4u) == 0x2801u && REG32(a + 8u) >> 8 == 0x29u &&
-           REG32(a + 12u) >> 8 == 0x29u && REG32(a + 16u) == 0x0780u;
-}
-
-COLD static uint32_t n3_gain_set(uint32_t arg, uint32_t *out)
-{
-    uint32_t stale = 0u;
-    n3_gain_save_lut();
-    uint32_t r21, r25; int custom;
-    const int restore = n3gain_select(arg, &r21, &r25, &custom);
-    if (!restore && !g_n3_set) { g_n3_tpl_scanned = 0u; g_n3_full_n = g_n3_short_n = 0u; }     /* the ones there now */
-    g_n3_set = !restore;
-    n3_gain_scan_templates();
-    (void)custom;
-    g_n3_used = 1;
-    if (g_n3_lut_saved) {
-        uint32_t v[N3GAIN_LUT_LEN];
-        n3gain_lut_fill(v, g_n3_lut_orig, r25, restore);
-        for (uint32_t i = 0; i < N3GAIN_LUT_LEN; i++) REG32(g_n3_lut_addr + i * 4u) = v[i];
-    }
-    const uint32_t hi = (r21 & 0xfeu) | 1u, lo = r21 & 0xfeu;
-    for (uint32_t i = 0; i < g_n3_full_n; i++) {
-        const uint32_t a = g_n3_full_addr[i];
-        if (!n3_tpl_full(a)) { stale++; continue; }
-        if (restore) {
-            REG32(a) = g_n3_full_o25[i];
-            REG32(a + 4u) = g_n3_full_o2d[i];
-        } else {
-            uint32_t w[6];
-            n3gain_patch_full(g_n3_full_o25[i], g_n3_full_o2d[i], r25, r21, w);
-            REG32(a) = w[0];
-            REG32(a + 4u) = w[1];
-        }
-        REG32(a + 20u) = 0x2100u | hi;
-        REG32(a + 24u) = 0x2100u | lo;
-        REG32(a + 32u) = 0x2900u | hi;
-        REG32(a + 36u) = 0x2900u | lo;
-    }
-    for (uint32_t i = 0; i < g_n3_short_n; i++) {
-        uint32_t w[3];
-        n3gain_patch_short(r21, w);
-        const uint32_t a = g_n3_short_addr[i];
-        if (!n3_tpl_short(a)) { stale++; continue; }
-        REG32(a) = w[0];
-        REG32(a + 8u) = w[1];
-        REG32(a + 12u) = w[2];
-    }
-    __asm__ volatile("dsb sy\n\t" ::: "memory");
-    uint8_t seq[7][2];
-    n3gain_live_spi(r21, r25, seq);
-    for (uint32_t i = 0; i < 7u; i++) n3_spi_write(seq[i][0], seq[i][1]);
-    if (out) {
-        out[0] = r21 & 0xfeu;
-        out[1] = r25;
-        out[2] = g_n3_full_n + g_n3_short_n + (g_n3_lut_saved ? 0x1000u : 0u);
-        out[3] = stale;
-    }
-    return 0u;
-}
-
-/* ---- N3 CH0 (ANT2/ANT3) gain and its AGC ----
- * analog-n3 proved CH0, not CH1, feeds the receiving antennas on the N3: stock tune leaves 0x48/0x47 (about 25 dB
- * below the useful gain) and L1C replays CH0 SPI templates from DTCM (r25/r2d = 0x26/0x47) that put that stock
- * gain back. We write CH0 page 0 over SPI (r25/r2d = table[idx], table[idx+1]), patch those templates in the
- * background (2 KiB per epoch) plus the current-gain shadow, and run analog-n3's CH0 AGC on the stream envelope:
- * back off quickly above the hi threshold, climb back after agreement below lo, learn real dB/step, never return
- * to an index that overloaded for 60 s. Default idx 4 (0x1211 = g_agc_default); range 4..31. */
-#define N3_CH0_SPI_WR 0u
-COLD static void n3_spi_ch(uint32_t ch, uint32_t reg, uint32_t val)
-{
-    const uint32_t base = ch ? TG_GAIN_SPI_CH1 : TG_GAIN_SPI_CH0;
-    const uint32_t trg = ch ? TG_GAIN_N3_SPI_TRG : TG_GAIN_N3_SPI_TRG_CH0;
-    REG32(base + TG_GAIN_N3_SPI_REG_W1) = TG_GAIN_N3_SPI_MODE_WR;
-    REG32(base + TG_GAIN_N3_SPI_REG_W2) = ((reg & 0x7fffu) << 8) | (val & 0xffu);
-    __asm__ volatile("dsb sy\n\t" ::: "memory");
-    REG32(base + TG_GAIN_N3_SPI_REG_GO) = trg;
-    for (uint32_t t = 0; t < 4000u; t++) if (REG32(base + TG_GAIN_N3_SPI_REG_DONE) & 2u) break;
-    REG32(base + TG_GAIN_N3_SPI_REG_ACK) = 2u;
-}
-
-COLD static int32_t n3_ch0_spi_read(uint32_t reg)
-{
-    const uint32_t base = TG_GAIN_SPI_CH0, trg = TG_GAIN_N3_SPI_TRG_CH0;
-    REG32(base + TG_GAIN_N3_SPI_REG_W1) = TG_GAIN_N3_SPI_MODE_RD;
-    REG32(base + TG_GAIN_N3_SPI_REG_W2) = 0x8000u | ((reg & 0x7fu) << 8);
-    __asm__ volatile("dsb sy\n\t" ::: "memory");
-    REG32(base + TG_GAIN_N3_SPI_REG_GO) = trg;
-    for (uint32_t t = 0; t < 4000u; t++) if (REG32(base + TG_GAIN_N3_SPI_REG_DONE) & 4u) break;
-    const uint32_t v = REG32(base + TG_GAIN_N3_SPI_REG_RD) & 0xffffu;
-    REG32(base + TG_GAIN_N3_SPI_REG_ACK) = 4u;
-    REG32(base + TG_GAIN_N3_SPI_REG_W1) = TG_GAIN_N3_SPI_MODE_WR;
-    return (int32_t)v;
-}
-
-/* CH0 state. 0xffffffff = unknown/not programmed; g_ch0_top = highest gain allowed (default 0x1211). */
-/* All zero-initialised: hook.ld has no .data section, so a non-zero initialiser would land in HOOK_RAM and
- * blow the binary up to its address. 0 = unknown / unset; valid indices are 4..31. */
-static uint32_t g_ch0_idx;
-static uint32_t g_ch0_tpl_word;           /* 0x10000 | r25<<8 | r2d; 0 = nothing to patch */
-static uint32_t g_ch0_tpl_pos;
-static uint32_t g_ch0_epoch, g_ch0_frames, g_ch0_sum;
-static uint32_t g_ch0_hold;
-static uint32_t g_ch0_retry_tick;
-static int32_t  g_ch0_db10[N3_CH0_TAB_LEN + 2];
-static uint32_t g_ch0_db10_ready;
-static uint32_t g_ch0_m_pk;
-static int32_t  g_ch0_m_from, g_ch0_m_to;
-static int32_t  g_ch0_hot;                 /* last index that overloaded; 0 = none */
-static uint32_t g_ch0_hot_epoch;
-static struct n3_agc g_ch0_agc;
-static uint32_t g_ch0_steps, g_ch0_last_pk, g_ch0_pg, g_ch0_rb;
-#define CH0_EPOCH_FRAMES 128u                /* ~68 ms at 60 fields/s (analog-n3 epoch: 4 fields) */
-#define CH0_FRAME_US     532u                /* 8176 samples */
-#define CH0_HOT_EPOCHS   ((uint32_t)TG_GAIN_AGC_OVERLOAD_S * 1000u / 64u)
-
-COLD static void n3_ch0_tpl_slice(void)
-{
-    if (!g_ch0_tpl_word) return;
-    const uint32_t w25 = 0x2500u | ((g_ch0_tpl_word >> 8) & 0xffu);
-    const uint32_t w2d = 0x2d00u | (g_ch0_tpl_word & 0xffu);
-    const uint32_t lo = TG_GAIN_TEMPLATES_LO, hi = TG_GAIN_TEMPLATES_HI;
-    if (g_ch0_tpl_pos < lo + 8u || g_ch0_tpl_pos >= hi) g_ch0_tpl_pos = lo + 8u;
-    uint32_t end = g_ch0_tpl_pos + 2048u;
-    if (end > hi) end = hi;
-    const uint32_t start = g_ch0_tpl_pos;
-    g_ch0_tpl_pos = (end >= hi) ? (lo + 8u) : end;
-    for (uint32_t a = start; a + 24u <= hi; a += 4u) {
-        if (a >= end && end < hi) break;
-        const uint32_t w = REG32(a);
-        if ((w >> 8) != 0x25u || w == w25) continue;
-        if (REG32(a - 8u) != 0x780u || REG32(a - 4u) != 0x7c00u || (REG32(a + 4u) >> 8) != 0x2du ||
-            REG32(a + 8u) != 0x780u || REG32(a + 12u) != 0x7c00u || REG32(a + 16u) != 0x2001u ||
-            REG32(a + 20u) != 0x217du) continue;
-        REG32(a) = w25;
-        REG32(a + 4u) = w2d;
-    }
-    __asm__ volatile("dsb sy\n\t" ::: "memory");
-}
-
-/* Write CH0 idx (page 0), verify by readback, restore the page, update templates and shadow. 1 = confirmed. */
-COLD static int n3_ch0_apply_idx(uint32_t idx)
-{
-    if (idx + 1u >= N3_CH0_TAB_LEN) return 0;
-    const uint32_t r25 = n3_ch0_tab[idx], r2d = n3_ch0_tab[idx + 1u];
-    const int32_t pg = n3_ch0_spi_read(TG_GAIN_CH_PAGE);
-    if (pg > 0) n3_spi_ch(0u, TG_GAIN_CH_PAGE, 0u);
-    n3_spi_ch(0u, 0x25u, r25);
-    n3_spi_ch(0u, 0x2du, r2d);
-    const int32_t a = n3_ch0_spi_read(0x25u), c = n3_ch0_spi_read(0x2du);
-    if (pg > 0) n3_spi_ch(0u, TG_GAIN_CH_PAGE, (uint32_t)pg);
-    g_ch0_pg = (uint32_t)pg;
-    g_ch0_rb = (((uint32_t)a & 0xffu) << 8) | ((uint32_t)c & 0xffu);
-    /* Accept the write even if the readback path disagrees: the AGC must be allowed to back off a hot CH0;
-     * the readback is reported in the flight log for diagnosis. */
-    g_ch0_tpl_word = 0x10000u | (r25 << 8) | r2d;
-    g_ch0_steps++;
-    if (TG_GAIN_CH0_SHADOW) {
-        REG32(TG_GAIN_CH0_SHADOW) = r25;
-        REG32(TG_GAIN_CH0_SHADOW + 4u) = r2d;
-        __asm__ volatile("dsb sy\n\t" ::: "memory");
-    }
-    return 1;
-}
-
-COLD static void n3_ch0_agc_reset(void)
-{
-    g_ch0_idx = 0u;
-    g_ch0_epoch = g_ch0_frames = g_ch0_sum = 0u;
-    g_ch0_hold = 0u;
-    g_ch0_agc.last_step_us = 0;
-    n3_agc_retune(&g_ch0_agc);
-    g_ch0_hot = 0;
-    g_ch0_m_pk = 0u;
-    g_ch0_db10_ready = 0u;
-    g_ch0_retry_tick = 0u;
-}
-
-COLD static void n3_ch0_apply_default(void)
-{
-    n3_ch0_agc_reset();
-    if (n3_ch0_apply_idx(N3_CH0_DEFAULT_IDX)) {
-        g_ch0_idx = N3_CH0_DEFAULT_IDX;
-        g_ch0_hold = 2u;
-    } else {
-        g_ch0_retry_tick = XTASK_GET_TICK() + 3000u;
-    }
-}
-
-COLD static void n3_ch0_on_tune(void)
-{
-    n3_ch0_apply_default();
-}
-
-COLD static void n3_ch0_stream_init(void)
-{
-    g_ch0_tpl_pos = 0u;
-    if (g_ch0_idx == 0u) n3_ch0_apply_default();
-    if (g_ch0_idx != 0u && !g_ch0_tpl_word) {
-        if (n3_ch0_apply_idx(g_ch0_idx)) g_ch0_hold = 1u;
-    }
-}
-
-COLD static void n3_ch0_restore(void)
-{
-    const uint32_t r25 = N3_CH0_TPL_STOCK_R25, r2d = N3_CH0_TPL_STOCK_R2D;
-    const uint32_t w25 = 0x2500u | r25, w2d = 0x2d00u | r2d;
-    for (uint32_t a = TG_GAIN_TEMPLATES_LO + 8u; a + 24u <= TG_GAIN_TEMPLATES_HI; a += 4u) {
-        const uint32_t w = REG32(a);
-        if ((w >> 8) != 0x25u || w == w25) continue;
-        if (REG32(a - 8u) != 0x780u || REG32(a - 4u) != 0x7c00u || (REG32(a + 4u) >> 8) != 0x2du ||
-            REG32(a + 8u) != 0x780u || REG32(a + 12u) != 0x7c00u || REG32(a + 16u) != 0x2001u ||
-            REG32(a + 20u) != 0x217du) continue;
-        REG32(a) = w25;
-        REG32(a + 4u) = w2d;
-    }
-    if (TG_GAIN_CH0_SHADOW) {
-        REG32(TG_GAIN_CH0_SHADOW) = r25;
-        REG32(TG_GAIN_CH0_SHADOW + 4u) = r2d;
-    }
-    __asm__ volatile("dsb sy\n\t" ::: "memory");
-    g_ch0_tpl_word = 0u;
-    const int32_t pg = n3_ch0_spi_read(TG_GAIN_CH_PAGE);
-    if (pg > 0) n3_spi_ch(0u, TG_GAIN_CH_PAGE, 0u);
-    n3_spi_ch(0u, 0x25u, N3_CH0_STOCK_R25);
-    n3_spi_ch(0u, 0x2du, N3_CH0_STOCK_R2D);
-    if (pg > 0) n3_spi_ch(0u, TG_GAIN_CH_PAGE, (uint32_t)pg);
-    n3_ch0_agc_reset();
-}
-
-/* 0.1 dB units, log2 linear mantissa approximation (same shape as analog-n3 approx_20log10 but kept in 0.1 dB) */
-static int32_t n3_db10(uint32_t x)
-{
-    if (x <= 1u) return 0;
-    uint32_t bit = 0u, t = x;
-    while (t > 1u) { t >>= 1; bit++; }
-    const uint32_t base = 1u << bit;
-    const uint32_t frac = (bit >= 10u) ? ((x - base) >> (bit - 10u)) : ((x - base) << (10u - bit));
-    return (int32_t)(bit * 60u + (frac * 60u) / 1024u);
-}
-
-static void n3_ch0_db10_init(void)
-{
-    if (g_ch0_db10_ready) return;
-    for (uint32_t i = 0; i < N3_CH0_TAB_LEN + 2u; i++) g_ch0_db10[i] = 20;
-    g_ch0_db10_ready = 1u;
-}
-
-static void n3_ch0_learn(uint32_t pk)
-{
-    if (!g_ch0_m_pk) return;
-    const uint32_t prev = g_ch0_m_pk;
-    g_ch0_m_pk = 0u;
-    const int32_t from = g_ch0_m_from, to = g_ch0_m_to;
-    const int32_t lo_i = from < to ? from : to, hi_i = from < to ? to : from;
-    const int32_t n = hi_i - lo_i;
-    if (n <= 0 || pk < 20u || prev < 20u) return;
-    const int32_t db10 = n3_db10(prev) - n3_db10(pk);
-    const int32_t tot = (from < to) ? db10 : -db10;
-    if (tot < 5 * n || tot > 80 * n) return;
-    int32_t old = 0;
-    for (int32_t j = lo_i; j < hi_i; j++) old += g_ch0_db10[j];
-    if (old < 1) old = 1;
-    for (int32_t j = lo_i; j < hi_i; j++) {
-        int32_t want = (g_ch0_db10[j] * tot) / old;
-        if (want < 5) want = 5;
-        if (want > 80) want = 80;
-        g_ch0_db10[j] = (int32_t)((g_ch0_db10[j] + want + 1) / 2);
-    }
-}
-
-/* Attenuation of the current CH0 index relative to idx 4 (the default), 0.1 dB, using the learned
- * per-step dB values (2 dB until measured). */
-static int32_t n3_ch0_atten_db10(void)
-{
-    const uint32_t idx = g_ch0_idx;
-    if (idx < N3_CH0_DEFAULT_IDX || idx >= N3_CH0_TAB_LEN) return 0;
-    if (!g_ch0_db10_ready) return (int32_t)(idx - N3_CH0_DEFAULT_IDX) * 20;
-    int32_t db = 0;
-    for (uint32_t j = N3_CH0_DEFAULT_IDX; j < idx; j++) db += g_ch0_db10[j];
-    return db;
-}
-
-COLD static void n3_ch0_frame(uint32_t peak, int locked)
-{
-    const uint32_t now = XTASK_GET_TICK();
-    if (g_ch0_idx == 0u) {
-        if ((int32_t)(now - g_ch0_retry_tick) >= 0) {
-            if (n3_ch0_apply_idx(N3_CH0_DEFAULT_IDX)) {
-                g_ch0_idx = N3_CH0_DEFAULT_IDX;
-                g_ch0_hold = 2u;
-            } else g_ch0_retry_tick = now + 3000u;
-        }
-        return;
-    }
-    g_ch0_sum += peak;
-    if (++g_ch0_frames < CH0_EPOCH_FRAMES) return;
-    const uint32_t pk = g_ch0_sum / g_ch0_frames;
-    g_ch0_last_pk = pk;
-    g_ch0_sum = 0u; g_ch0_frames = 0u;
-    g_ch0_epoch++;
-    if (g_ch0_tpl_word) n3_ch0_tpl_slice();
-    if (g_ch0_hold) { g_ch0_hold--; g_ch0_agc.stale = 0u; return; }
-    n3_ch0_db10_init();
-    n3_ch0_learn(pk);
-    if (pk < TG_GAIN_AGC_PEAK_LO / 4u || g_ch0_epoch - g_ch0_hot_epoch > CH0_HOT_EPOCHS)
-        g_ch0_hot = 0;
-    const int floor_idx = g_ch0_hot ? g_ch0_hot + 1 : (int)N3_CH0_DEFAULT_IDX;
-    const int from = (int)g_ch0_idx;
-    /* Count stream time across pauses. Commit the cooldown only after successful readback. */
-    struct n3_agc next = g_ch0_agc;
-    const int ni = n3_agc_ch0(&next, (unsigned long long)g_ch0_epoch * CH0_EPOCH_FRAMES * CH0_FRAME_US,
-                              pk, from, locked, floor_idx, N3_CH0_MAX_IDX,
-                              TG_GAIN_AGC_PEAK_LO, TG_GAIN_AGC_PEAK_HI);
-    if (ni != from && !n3_ch0_apply_idx((uint32_t)ni)) return;
-    g_ch0_agc = next;
-    if (ni == from) return;
-    if (ni > from) {
-        g_ch0_hot = from;
-        g_ch0_hot_epoch = g_ch0_epoch;
-    }
-    g_ch0_m_pk = pk; g_ch0_m_from = from; g_ch0_m_to = ni;
-    g_ch0_idx = (uint32_t)ni;
-    g_ch0_hold = 1u;
-}
-#else
-#define n3_gain_was_used() 0
-#endif
 #define FG_DB0           45             /* the highest step's gain in dB, with the external amplifier */
 #define FG_DB_MAX        36             /* more only amplifies noise (gain.h) */
 
@@ -1764,6 +1352,9 @@ static struct {
 static int rf_write(uint32_t i, uint32_t word)
 {
     const uint32_t bus = RF_BUS(i);
+#if TG_GAIN_LAYOUT == 2
+    REG32(bus + TG_GAIN_RF_BUS_MODE) = TG_GAIN_RF_BUS_WRITES;       /* rf_gain_kept() reads */
+#endif
     REG32(bus + RF_BUS_ACK) = 2u;       /* one left over would pass for this one, and the next word would overrun it */
     REG32(bus + RF_BUS_WORD) = word;
     REG32(bus + RF_BUS_GO) = (((0x52100000u + 0x1000u * (i >> 1)) >> 8) << 1) | 1u;
@@ -1772,24 +1363,89 @@ static int rf_write(uint32_t i, uint32_t word)
     return 0;
 }
 
-/* All four to g_fg.g.d steps down. The chip's page 0 first, as in the L1 core's own lists */
+/* All antennas to g_fg.g.d steps down. The chip's page 0 first, as in the L1 core's own lists */
 COLD static void rf_gain_set(void)
 {
     uint32_t ok = 1u;
-    for (uint32_t i = 0; i < 4u; i++) {
+    for (uint32_t i = 0; i < (uint32_t)TG_ANTS_COUNT; i++) {
         if (!(i & 1u)) ok &= (uint32_t)rf_write(i, 0x7c00u);
         ok &= (uint32_t)rf_write(i, RF_GAIN_REG(i) | g_fg.table[(int32_t)g_fg.at[i] + g_fg.g.d]);
     }
     if (!ok) { g_fg.failed = 1u; g_fg.on = 0u; }
 }
 
+#if TG_GAIN_LAYOUT == 2
+/* Goggles N3: the L1 core's words about its window are not known, so the gain is ours from the stream's start. Both antennas
+ * are on the first chip, with the Goggles 3's registers and gain table (all 44 steps measured 2026-12-18: 2 dB each on
+ * average, none backwards, both antennas' noise equal at one step; read back right every time). */
+static const uint8_t n3_gain_table[FG_STEPS] = TG_GAIN_TABLE;
+static int32_t g_n3_db;         /* what the goggles asked for */
+static uint32_t g_n3_again;     /* times the chip had lost our gain */
+
+static uint32_t rf_read(uint32_t i, uint32_t reg)       /* reg << 8, as the gain registers' names */
+{
+    const uint32_t bus = RF_BUS(i);
+    REG32(bus + TG_GAIN_RF_BUS_MODE) = TG_GAIN_RF_BUS_READS;
+    REG32(bus + RF_BUS_WORD) = 0x8000u | reg;
+    REG32(bus + RF_BUS_GO) = (((0x52100000u + 0x1000u * (i >> 1)) >> 8) << 1) | 1u;
+    for (uint32_t k = 0; k < 2000u && !(REG32(bus + RF_BUS_DONE) & 4u); k++) { }
+    const uint32_t v = REG32(bus + TG_GAIN_RF_BUS_VALUE) & 0xffu;
+    REG32(bus + RF_BUS_ACK) = 4u;
+    return v;
+}
+
+static int rf_gain_kept(void)
+{
+    if (!rf_write(0u, 0x7c00u)) return 0;
+    for (uint32_t i = 0; i < (uint32_t)TG_ANTS_COUNT; i++)
+        if (rf_read(i, RF_GAIN_REG(i)) != g_fg.table[(int32_t)g_fg.at[i] + g_fg.g.d]) return 0;
+    return 1;
+}
+
+COLD static void n3_gain_begin(int32_t db)
+{
+    int32_t k = (FG_DB0 - db) / FG_STEP_DB;
+    const int32_t top = (FG_DB0 - FG_DB_MAX + FG_STEP_DB - 1) / FG_STEP_DB;
+    if (k < 0) k = 0;
+    if (k > (int32_t)FG_STEPS - 1) k = (int32_t)FG_STEPS - 1;
+    for (uint32_t i = 0; i < FG_STEPS; i++) g_fg.table[i] = n3_gain_table[i];
+    for (uint32_t i = 0; i < 4u; i++) g_fg.at[i] = (uint8_t)k;
+    g_fg.db = FG_DB0 - FG_STEP_DB * k;
+    fastgain_init(&g_fg.g, k > top ? top - k : 0, (int32_t)FG_STEPS - 1 - k);
+    g_fg.in = g_fg.db;
+    g_fg.left = (int32_t)PK_RING_LEN;
+    rf_gain_set();
+}
+
+/* The goggles set the gain: their own control, and the search. Without a stream it is only kept: the L1 core uses the bus
+ * itself while it looks for a channel */
+COLD static uint32_t n3_gain_ask(int32_t db)
+{
+    g_n3_db = db;
+    if (!g_pk_armed) return 0u;
+    g_fg.on = g_fg.failed = 0u;
+    n3_gain_begin(db);
+    return g_fg.failed;
+}
+
+/* At each request. Nothing but a new window of the L1 core's takes the gain away, and the search is held */
+COLD static void fg_look(uint32_t fast, uint32_t resumed)
+{
+    if (!resumed) {
+        g_fg.on = g_fg.failed = 0u;
+        n3_gain_begin(g_n3_db);
+        g_fg.on = fast && !g_fg.failed;
+        return;
+    }
+    if (g_fg.failed || rf_gain_kept()) return;
+    g_n3_again++;
+    g_fg.left = (int32_t)PK_RING_LEN;
+    rf_gain_set();
+}
+#else
 /* At each request: is the window one this can work in, and still the one it began with? */
 COLD static void fg_look(void)
 {
-#if !SEARCH_HOLD_ON
-    g_fg.on = 0u;       /* Goggles N3: no held search to write the radio's gain buses in (T6: RFIC LUT) */
-    return;
-#else
     uint32_t w[4], same = 1u, ok = REG32(SEARCH_BR) == SEARCH_HOLD_W;
     for (uint32_t i = 0; i < 4u; i++) {
         w[i] = REG32(L1C_GAIN_WORD(i));
@@ -1818,8 +1474,8 @@ COLD static void fg_look(void)
     g_fg.left = (int32_t)PK_RING_LEN;   /* whatever is in the ring already */
     g_fg.on = 1u;
     rf_gain_set();      /* a stream before this one may have left the window at another gain than the words say */
-#endif
 }
+#endif
 
 /* 16-bit samples: what pk_peak8 counts on its way. Only for a frame that is too loud */
 COLD static void pk_count_full(uint32_t rd, uint32_t n, uint32_t stride)
@@ -2052,7 +1708,6 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
         }
         g_pk_rd = (REG32(base + 0x5cu) - PK_RING_BASE) & ~15u;
         if (g_pk_rd >= PK_RING_LEN) g_pk_rd = 0u;
-        n3_ch0_stream_init();
 #endif
     } else if (flags & IQP_F_HOLD) {
         search_hold(0u);        /* a tune between two chunks released it */
@@ -2076,8 +1731,12 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
         return;
     }
 
-    const uint32_t fast = PK_CP_ONLY ? 0u : flags & IQP_F_FAST_GAIN;
+    const uint32_t fast = flags & IQP_F_FAST_GAIN;
+#if TG_GAIN_LAYOUT == 2
+    fg_look(fast, resumed);
+#else
     if (fast) { if (!resumed) g_fg.on = g_fg.failed = 0u; fg_look(); }
+#endif
 
     if (cached) pk_cache_on();
     st.ccr = REG32(SCB_CCR);
@@ -2244,7 +1903,6 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
             g_hb.looked = 0u;
             g_cp_fine = PK_CP_ONLY ? 0u : cp_up(peak >> 4);
 #if PK_CP_ONLY
-            n3_ch0_frame(peak, (flags & IQP_F_N3_LOCKED) != 0u);
             cp_cycles += cp->last_cycles;
 #endif
         } else {
@@ -2327,8 +1985,7 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
     st.cp_cycles_lo = (uint32_t)cp_cycles;
     st.cp_cycles_hi = (uint32_t)(cp_cycles >> 32);
     st.align = g_pk_dup2 | (g_path_align.report & 15u) << 4 | (g_path_align.report >> 8 & 15u) << 8 | (g_path_align.report >> 16 & 15u) << 12;
-    st.ch0_idx = g_ch0_idx; st.ch0_tpl = g_ch0_tpl_word; st.ch0_steps = g_ch0_steps; st.ch0_pk = g_ch0_last_pk;
-    st.ch0_pg = g_ch0_pg; st.ch0_rb = g_ch0_rb; st.ch0_att_db10 = n3_ch0_atten_db10();
+    st.gain_again = g_n3_again;
 #endif
     if (ok) {
         /* frames the receiver still expects are not coming if we bailed out; the stats
@@ -2607,12 +2264,9 @@ COLD static void odji_sdr_task(void *arg)
             break;
         }
 #if TG_GAIN_LAYOUT == 2
-        case CMD_N3_GAIN: {
-            uint32_t res[4] = { 0, 0, 0, 0 };
-            n3_gain_set(req->a0, res);
-            send_rsp(opened, CMD_N3_GAIN, 0u, res, sizeof res);
+        case CMD_N3_GAIN:
+            send_rsp(opened, CMD_N3_GAIN, n3_gain_ask((int32_t)req->a0), NULL, 0u);
             break;
-        }
 #endif
 #ifdef HOOK_RAW_TEST
         case CMD_RAW_TEST: {

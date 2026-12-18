@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "radio.h"
-#include "../hook/n3gain.h"
-#include "../hook/n3_agc_step.h"
 #include "headband.h"
 #include "tg_contract.h"
 #include "../gen/tg_analog_contract.h"
@@ -252,17 +250,7 @@ int radio_open(void) {
     return -1;
 }
 
-#if TG_TUNE_LAYOUT == 2
-static uint64_t last_clear_us;
-void radio_clear_field(void) {
-    __atomic_store_n(&last_clear_us, now_us(), __ATOMIC_RELAXED);
-}
-#endif
-
 int radio_tune(int mhz) {
-#if TG_TUNE_LAYOUT == 2
-    __atomic_store_n(&last_clear_us, 0, __ATOMIC_RELAXED);
-#endif
     uint32_t st = 1;
     if (mhz < 5470 || mhz > 5969) return -1;
     if (R.gain_ok && gain_set_idle(R.gain_want) < 0) {     /* tuning opens a window with it */
@@ -405,7 +393,7 @@ static int chunk(const req_t *q, const req_t *next) {
     R.st.pack_cycles += (uint64_t)st.pack_cycles_hi << 32 | st.pack_cycles_lo; R.st.packed += st.samples; R.st.usb_cycles += (uint64_t)st.usb_cycles_hi << 32 | st.usb_cycles_lo;
 #if TG_CP_LAYOUT == 2
     R.st.cp_cycles += (uint64_t)st.cp_cycles_hi << 32 | st.cp_cycles_lo; R.st.align = st.align;
-    R.st.ch0_idx = st.ch0_idx; R.st.ch0_tpl = st.ch0_tpl; R.st.ch0_steps = st.ch0_steps; R.st.ch0_pk = st.ch0_pk; R.st.ch0_pg = st.ch0_pg; R.st.ch0_rb = st.ch0_rb; R.st.ch0_att_db10 = st.ch0_att_db10;
+    R.st.gain_again = st.gain_again;
 #endif
     pthread_mutex_unlock(&R.mu);
     R.good_us = now_us();
@@ -460,7 +448,7 @@ static void gain_msg(gain_msg_t *m, int db) {
  * was killed. */
 static int gain_known(void) {
 #if TG_GAIN_LAYOUT == 2
-    return 1;           /* N3 RFIC gain through CMD_N3_GAIN (LUT at 0x73002e34 + templates + CH1 SPI) */
+    return 1;           /* the hook writes the chip itself, without the L1 core's tables */
 #else
     uint32_t v;
     for (unsigned i = 0; i < GAIN_TABLES; i++) {
@@ -475,22 +463,9 @@ static int gain_known(void) {
 
 static int gain_set_idle(int db) {
 #if TG_GAIN_LAYOUT == 2
-    req_t q = { MAGIC, CMD_N3_GAIN, { 0, 0, 0, 0 } };
-    rsp_t r;
-    q.a[0] = (db == RADIO_GAIN_NONE) ? N3GAIN_RESTORE_ARG : n3gain_index_for_db(db);
-    q.a[1] = 0u;        /* CH1 only on N3 */
-    if (bulk(R.ep_out, &q, sizeof q, 1000) != (int)sizeof q || bulk(R.ep_in, &r, sizeof r, 3000) != (int)sizeof r) return -1;
-    if (r.magic != MAGIC || r.cmd != CMD_N3_GAIN) return -1;
-    /* the reply carries 16 bytes of payload (r21, r25, counts): drain it, or the next command
-     * reads it as its header (CMD_TUNE then fails as a transport error) */
-    uint8_t body[64];
-    for (uint32_t got = 0; got < r.len;) {
-        const uint32_t want = r.len - got < sizeof body ? r.len - got : (uint32_t)sizeof body;
-        const int n = bulk(R.ep_in, body, want, 3000);
-        if (n <= 0) return -1;
-        got += (uint32_t)n;
-    }
-    return r.status == 0u ? 0 : -1;
+    if (db == RADIO_GAIN_NONE) return 0;        /* the L1 core sets its own at each window it opens */
+    uint32_t st = 1;
+    return command(CMD_N3_GAIN, (uint32_t)db, &st) < 0 || st ? -1 : 0;
 #else
     gain_msg_t m;
     rsp_t r;
@@ -517,24 +492,15 @@ static int write_streaming(gain_msg_t *pm) {
  * restarts (stress, 2026-12-09); flights change gain about once a minute, so that is one restart in 8-16 hours. */
 #define SEARCH_STATE 0x71248f40u        /* the held search's state: 2 */
 #if TG_GAIN_LAYOUT == 2
-/* Gain change while streaming: the hook answers from its main loop after the current request, so
- * the reply arrives on the queued IN URBs (read_exact), never a raw bulk read (which cannot see
- * past the submitted URBs and fails). Mirrors G3's write_streaming. */
+/* The hook answers between two requests, so the reply is among the frames */
 static int gain_set_streaming_n3(int db) {
-    req_t q = { MAGIC, CMD_N3_GAIN, { 0, 0, 0, 0 } };
-    q.a[0] = (db == RADIO_GAIN_NONE) ? N3GAIN_RESTORE_ARG : n3gain_index_for_db(db);
-    q.a[1] = 0u;
+    static req_t q;
+    rsp_t r;
+    if (R.out_busy) return -1;
+    q = (req_t){ MAGIC, CMD_N3_GAIN, { (uint32_t)db, 0, 0, 0 } };
     if (submit(&g_out, R.ep_out, &q, (int)sizeof q) < 0) return -1;
     R.out_busy = 1;
-    rsp_t r;
-    uint8_t body[64];
-    if (read_exact(&r, sizeof r) < 0 || r.magic != MAGIC || r.cmd != CMD_N3_GAIN) return -1;
-    for (uint32_t got = 0; got < r.len;) {
-        const uint32_t want = r.len - got < sizeof body ? r.len - got : (uint32_t)sizeof body;
-        if (read_exact(body, want) < 0) return -1;
-        got += want;
-    }
-    return r.status == 0u ? 0 : -1;
+    return read_exact(&r, sizeof r) < 0 || r.magic != MAGIC || r.cmd != CMD_N3_GAIN || r.status || r.len ? -1 : 0;
 }
 #endif
 static int gain_set_gapless(int db) {
@@ -563,10 +529,6 @@ void radio_fields(uint32_t run, uint32_t at, uint32_t len16) {
 
 /* A request with what is known of the fields now */
 static req_t with_fields(req_t q) {
-#if TG_TUNE_LAYOUT == 2
-    if (n3_agc_locked(__atomic_load_n(&last_clear_us, __ATOMIC_RELAXED), now_us()))
-        q.a[3] |= IQP_F_N3_LOCKED;
-#endif
     pthread_mutex_lock(&R.mu);
     const uint32_t at = g_fields.at, len16 = g_fields.run == R.run ? g_fields.len16 : HB_NONE;
     pthread_mutex_unlock(&R.mu);

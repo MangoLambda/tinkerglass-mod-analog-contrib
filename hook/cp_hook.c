@@ -83,7 +83,7 @@ static __attribute__((noinline, minsize)) void cp_init_mpu_dwt(void)
 
 #if TG_CP_LAYOUT == 2
 /* The offset tracker needs more stack than an idle task is sure to have: the rest of the .bss page, up to the control page */
-__attribute__((noreturn, used)) void cp_hook_main(void);
+__attribute__((noreturn, used, minsize)) void cp_hook_main(void);
 __attribute__((section(".text.entry"), naked, noreturn, used))
 void cp_hook_idle(void)
 {
@@ -133,10 +133,12 @@ void cp_hook_idle(void)
 #if TG_CP_LAYOUT == 2
                     if (src && dst && ns > 0u) {
                         cp_mpu_r10_set(1);
-                        const uint32_t ma = cp_mrc2_run(&g_mrc, src, ns, dst);
+                        const uint32_t pk = cp_mrc2_run(&g_mrc, src, ns, FG_TOP, dst);
                         cp_mpu_r10_set(0);
                         cp_dcache_flush_all();
-                        c->out_peak   = ma;
+                        c->out_peak   = pk;
+                        c->out_full   = g_mrc.full;
+                        c->out_looked = g_mrc.looked;
                         for (int a = 0; a < 2; a++) {
                             const int64_t p = g_mrc.p[a] >> 8;              /* as of the Goggles 3's 8-bit samples */
                             c->ant_p[2 + a] = p > 0xffffff ? 0xffffffu : (uint32_t)p;

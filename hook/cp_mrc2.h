@@ -17,15 +17,24 @@
 #define CP2_SUM   32000u        /* sum of a row's |W| at most: the sum of products with the offset's stays in 32 bits */
 #define CP2_LEVEL 229585u       /* 88 of 127, << CP2_SHIFT, over 1.57: a circle's radius by its mean_abs (dcf.h) */
 
+/* Once a block or less: small, the image has 6912 bytes */
+#ifdef __clang__
+#define CP2_SMALL __attribute__((noinline, minsize))
+#else
+#define CP2_SMALL __attribute__((noinline))
+#endif
+
 typedef struct {
     struct n3_dc dc;
     int64_t p[2], cr, ci;               /* smoothed power; antenna 1 times the conjugate of antenna 0 */
     int32_t ref, have;
     int32_t wr[2], wi[2];
+    uint32_t peak, full, looked;        /* a run's raw samples, for the gain: the biggest |I| or |Q|, how many reach `top` */
+    uint32_t top;
     uint32_t seg[N3_DC_SEGS][3];
 } cp_mrc2_t;
 
-static inline void cp_mrc2_reset(cp_mrc2_t *m)
+static CP2_SMALL void cp_mrc2_reset(cp_mrc2_t *m)
 {
     volatile uint32_t *const z = (volatile uint32_t *)(void *)m;        /* no memset in the image */
     for (uint32_t i = 0u; i < sizeof *m / 4u; i++) z[i] = 0u;
@@ -38,7 +47,7 @@ static inline uint32_t cp2_abs(int32_t v) { return (uint32_t)(v < 0 ? -v : v); }
 static inline uint32_t cp2_pair(int32_t lo, int32_t hi) { return ((uint32_t)lo & 0xffffu) | (uint32_t)hi << 16; }
 
 /* The weights of a block whose segments are in m->seg */
-static __attribute__((noinline)) void cp_mrc2_weights(cp_mrc2_t *m, const uint32_t *src, uint32_t ns)
+static CP2_SMALL void cp_mrc2_weights(cp_mrc2_t *m, const uint32_t *src, uint32_t ns)
 {
     int64_t p0 = 0, p1 = 0, cr = 0, ci = 0;
     const uint32_t far0 = (m->dc.ma[0] * 7u >> 1) + 16u, far1 = (m->dc.ma[1] * 7u >> 1) + 16u;
@@ -50,6 +59,9 @@ static __attribute__((noinline)) void cp_mrc2_weights(cp_mrc2_t *m, const uint32
             const int32_t bi = cp2_i(src[2u * k + 1u]) - cp2_i(b), bq = cp2_q(src[2u * k + 1u]) - cp2_q(b);
             /* the receiver's blanking pulses (dcf.h) say nothing about the antennas */
             if (cp2_abs(ai) + cp2_abs(aq) > far0 || cp2_abs(bi) + cp2_abs(bq) > far1) continue;
+            const uint32_t raw[4] = { cp2_abs(cp2_i(src[2u * k])), cp2_abs(cp2_q(src[2u * k])), cp2_abs(cp2_i(src[2u * k + 1u])), cp2_abs(cp2_q(src[2u * k + 1u])) };
+            for (int j4 = 0; j4 < 4; j4++) { if (raw[j4] > m->peak) m->peak = raw[j4]; m->full += raw[j4] >= m->top; }
+            m->looked += 4u;
             p0 += (int64_t)ai * ai + (int64_t)aq * aq;
             p1 += (int64_t)bi * bi + (int64_t)bq * bq;
             cr += (int64_t)bi * ai + (int64_t)bq * aq;
@@ -144,10 +156,12 @@ static void cp_mrc2_block(const uint32_t *src, uint8_t *dst, uint8_t *end, const
 }
 #endif
 
-/* Combines n samples at `src` (8 bytes each, [a b]) into 2n bytes of [I Q] at `dst`. Returns the louder antenna's
- * mean_abs (dcf.h), which the gain control goes by. */
-static inline uint32_t cp_mrc2_run(cp_mrc2_t *m, const uint32_t *src, uint32_t n, uint8_t *dst)
+/* Combines n samples at `src` (8 bytes each, [a b]) into 2n bytes of [I Q] at `dst`. Returns the raw samples'
+ * peak without the blanking pulses; m->full of m->looked components reached `top`. */
+static inline uint32_t cp_mrc2_run(cp_mrc2_t *m, const uint32_t *src, uint32_t n, uint32_t top, uint8_t *dst)
 {
+    m->peak = m->full = m->looked = 0u;
+    m->top = top;
     for (uint32_t at = 0u; at < n; at += CP2_BLOCK) {
         const uint32_t len = n - at < CP2_BLOCK ? n - at : CP2_BLOCK;
         uint32_t ma;
@@ -164,8 +178,7 @@ static inline uint32_t cp_mrc2_run(cp_mrc2_t *m, const uint32_t *src, uint32_t n
             x += 2u * l; dst += 2u * l;
         }
     }
-    const uint32_t big = m->dc.ma[0] > m->dc.ma[1] ? m->dc.ma[0] : m->dc.ma[1];
-    return big > 0xffffu ? 0xffffu : big;
+    return m->peak;
 }
 
 #endif /* TG_ANALOG_CP_MRC2_H */

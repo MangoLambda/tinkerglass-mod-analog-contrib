@@ -35,12 +35,9 @@ OpenN3Display v0.4.2
 https://github.com/nitinbngowda/OpenN3Display/tree/v0.4.2/device/analog-sdr/sdr
 Source revision 38f6c0d. Copyright (C) 2026 nitinbngowda.
 
-The gain map in hook/n3gain.h, scan-slot selection in hook/n3_scan_slot.h
-and epoch gain policy in hook/n3_agc_step.h adapt n3_gain_map.h,
-n3_scan_slot.h and n3_agc_step.h respectively. The CH0 adaptation uses
-the N3 port's attenuation table and thresholds. These contributions retain
-GPL-3.0-or-later. See LICENSE.analog-n3 for the GPL v3 text. The combined
-work uses section 13. No additional linking permission is claimed.
+The scan-slot selection in hook/n3_scan_slot.h adapts n3_scan_slot.h. It
+retains GPL-3.0-or-later. See LICENSE.analog-n3 for the GPL v3 text. The
+combined work uses section 13. No additional linking permission is claimed.
 
 hook/n3_path_align.h and test/n3_path_align_test.c are n3_path_align.h and
 test_n3_path_align.c from the same revision (GPL-3.0-or-later), changed.

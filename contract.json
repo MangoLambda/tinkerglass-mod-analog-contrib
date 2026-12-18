@@ -139,13 +139,13 @@
     "box_got": { "zv902": 108008, "zv300": 1143088 }
   },
   "caps": {
-    "$comment": "Hardware features the port has for a platform: 1 = yes, 0 = not yet (compiled out or ignored). zv902 (Goggles 3 fw 01.00.1600) has all of them; zv300 (Goggles N3 fw 01.00.0900): cp = the second core combines the antennas, capture/record = DJI's capture loop and recorder hooks are Goggles 3 only, clock = no tested panel PLL on the N3, gfsk = 2.4 GHz agent pins not verified yet.",
+    "$comment": "Hardware features the port has for a platform: 1 = yes, 0 = not yet (compiled out or ignored). zv902 (Goggles 3 fw 01.00.1600) has all of them; zv300 (Goggles N3 fw 01.00.0900): cp = the second core combines the antennas, dvr = the port's own recorder, off since DJI's is used as on the Goggles 3, clock = no tested panel PLL on the N3, gfsk = 2.4 GHz agent pins not verified yet.",
     "cp": { "zv902": 1, "zv300": 1 },
-    "capture": { "zv902": 1, "zv300": 0 },
-    "record": { "zv902": 1, "zv300": 0 },
+    "capture": { "zv902": 1, "zv300": 1 },
+    "record": { "zv902": 1, "zv300": 1 },
     "clock": { "zv902": 1, "zv300": 0 },
     "gfsk": { "zv902": 1, "zv300": 0 },
-    "dvr": { "zv902": 0, "zv300": 1 }
+    "dvr": { "zv902": 0, "zv300": 0 }
   },
   "seize": {
     "$comment": "The Goggles N3 zero-seize gate (design and stub words from OpenN3Display via analog-n3): a 48-byte stub at 0x73068000 in L1C2 RAM hooks the final IPC send (bl at 0x73052e1e, two words at 0x73052e1c/0x73052e20) and always forwards; when the uncached L1C DTCM flag (AP view 0x7124fff0) is 1 it also zeroes byte [r0+0x17] of the 0xc44b decode request, which stops the stock 6 ms receiver seizes, and it points the stock RXDFE DMA pointers at 0x73200000. Flag 0 during boot, tune and digital restore (stock pass-through). verify_word is the stock word at hook_at that is checked before patching; hook_ours are the two patched words. zv902: none (0).",
@@ -176,7 +176,12 @@
   "capture": {
     "$comment": "DJI's screen capture, the source of its recordings (capture.c): the process and, in it, the library whose loop takes the panel's refreshes.",
     "server": "/system/bin/dji_media_server",
-    "lib": "/system/lib64/libOmxLcdcWBSource.so"
+    "lib": "/system/lib64/libOmxLcdcWBSource.so",
+    "$comment_loop": "LcdcWBSource::frameProducerLoop after its first wait for a vertical sync, by file offset (on zv300 that is 0x1000 below the address): words that have to be there, among them the second wait (wait_at), the one that is taken out. The same code in both builds (compared 2026-12-18).",
+    "loop_at": { "zv902": [22792, 22796, 22800, 22804, 22808, 22812, 22816, 22912, 22916, 22920], "zv300": [23652, 23656, 23660, 23664, 23668, 23672, 23676, 23884, 23888, 23892] },
+    "loop_words": { "zv902": [3108139624, 1895828767, 1409286592, 1895826719, 1409287041, 961151592, 872416008, 4181794400, 2550134315, 2853569528], "zv300": [3108139624, 1895828767, 1409287456, 1895826719, 1409287937, 961151592, 872416904, 4181794400, 2483028656, 4181727098] },
+    "wait_at": { "zv902": 22916, "zv300": 23888 },
+    "wait_word": { "zv902": 2550134315, "zv300": 2483028656 }
   },
   "gfsk": {
     "$comment": "DJI's 2.4 GHz link to its remotes (view/gfsk.c): an nRF52810 with an amplifier of its own, held by dji_gfsk_agent. The pins are those of the agent's /system/etc/gfsk_agent_cfg.json (reset_pin, fem_pin, sync_pin); it exports them. spi is the device the agent talks to the module through, the only one while it runs (the other, master_nrf52810_rx, stays unused). Until up_ms after the goggles' start the module is left alone: DJI's updater asks it for its version then (15 s after the start, measured).",

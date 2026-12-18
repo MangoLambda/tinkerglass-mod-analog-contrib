@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "radio.h"
+#include "../hook/n3gain.h"
 #include "headband.h"
 #include "tg_contract.h"
+#include "../gen/tg_analog_contract.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -46,6 +48,7 @@ static struct {
     pthread_mutex_t mu; pthread_cond_t cv;
     radio_frame_t *ring; unsigned wr, rd;
     int gain_want, gain_now, gain_ok;
+    uint64_t chunk_t0;
     uint32_t epoch, epoch_wait;         /* radio_frame_t.gain_epoch; frames until it counts the last change */
     int gain_in;                        /* radio_frame_t.gain */
     int hasty;                          /* only looking: the stock firmware never answers */
@@ -78,10 +81,12 @@ static int bulk(int ep, void *data, unsigned len, unsigned ms) {
     return ioctl(R.fd, USBDEVFS_BULK, &b);
 }
 
+static uint32_t g_rsp_body[8];   /* last reply payload, for diagnostics */
 static int command(uint32_t cmd, uint32_t a0, uint32_t *status) {
     req_t q = { MAGIC, cmd, { a0, 0, 0, 0 } };
     rsp_t r;
     uint8_t body[1024];
+    memset(g_rsp_body, 0, sizeof g_rsp_body);
     if (bulk(R.ep_out, &q, sizeof q, R.hasty ? 150 : 1000) != (int)sizeof q) return -1;
     if (bulk(R.ep_in, body, sizeof body, R.hasty ? 150 : 3000) != (int)sizeof r) return -1;
     memcpy(&r, body, sizeof r);
@@ -91,6 +96,7 @@ static int command(uint32_t cmd, uint32_t a0, uint32_t *status) {
         if (n <= 0) return -1;
         got += (uint32_t)n;
     }
+    if (r.len >= 4) memcpy(g_rsp_body, body, r.len < sizeof g_rsp_body ? r.len : sizeof g_rsp_body);
     if (status) *status = r.status;
     return 0;
 }
@@ -159,6 +165,25 @@ int radio_hooked(void) {
     return ok;
 }
 
+#if TG_TUNE_LAYOUT == 2
+/* Goggles N3: the hook writes the two tune slot words itself (CMD_TUNE); parking asks it to tune away */
+int radio_park(int wait_ms, const volatile int *stop) {
+    const uint64_t end = now_us() + (uint64_t)wait_ms * 1000u;
+    while (!(stop && *stop) && now_us() < end) {
+        R.hasty = 1;
+        const int ok = attach(1) == 0;
+        R.hasty = 0;
+        if (!ok) { usleep(5000); continue; }
+        uint32_t st = 1;
+        const int r = command(CMD_TUNE, PARK, &st);
+        close(R.fd);
+        R.fd = -1;
+        if (r == 0 && st == 0) return 0;
+        usleep(100000);
+    }
+    return -1;
+}
+#else
 /* The firmware fills in its search's channels about 0.3 s after the hook answers, passing through other values, and
  * starts to listen within 20 ms. An aircraft that is switched on is found in the first second; once linked, the
  * radio no longer follows these words. So they are changed the moment they are there. */
@@ -187,6 +212,7 @@ int radio_park(int wait_ms, const volatile int *stop) {
     }
     return there ? 0 : -1;
 }
+#endif
 
 int radio_ready(void) {
     R.hasty = 1;
@@ -220,7 +246,7 @@ int radio_open(void) {
     R.ring = malloc(RING * sizeof *R.ring);
     R.gain_ok = gain_known();
     if (!R.gain_ok) fprintf(stderr, "radio: unknown firmware, the gain stays automatic\n");
-    else R.gain_want = 0;
+    if (R.gain_ok) R.gain_want = 0;
     if (R.buf && R.ring) return 0;
     release();
     return -1;
@@ -229,12 +255,18 @@ int radio_open(void) {
 int radio_tune(int mhz) {
     uint32_t st = 1;
     if (mhz < 5470 || mhz > 5969) return -1;
-    if (R.gain_ok && gain_set_idle(R.gain_want) < 0) return -1;     /* tuning opens a window with it */
+    if (R.gain_ok && gain_set_idle(R.gain_want) < 0) {     /* tuning opens a window with it */
+        fprintf(stderr, "radio: gain_set_idle(%d) failed\n", R.gain_want);
+        return -1;
+    }
     R.gain_now = R.gain_want;
     /* just after the radio's start its search takes a second or two to begin */
     for (int i = 0; i < 5; i++) {
-        if (command(CMD_TUNE, 2284u + (uint32_t)(mhz - 5470), &st) < 0) return -1;
+        const int cr = command(CMD_TUNE, 2284u + (uint32_t)(mhz - 5470), &st);
+        if (cr < 0) { fprintf(stderr, "radio: CMD_TUNE transport failed\n"); return -1; }
         if (st == 0) return 0;
+        fprintf(stderr, "radio: CMD_TUNE nf=%u status=0x%x cur=%u ms=%u\n",
+                2284u + (uint32_t)(mhz - 5470), st, g_rsp_body[0], g_rsp_body[1]);
     }
     return -1;
 }
@@ -275,6 +307,11 @@ static void queue_stop(void) {
 }
 
 static int ask(const req_t *q) {
+    if (R.out_busy) {
+        /* the previous request's OUT transfer may have completed without its event reaped yet */
+        struct usbdevfs_urb *u = NULL;
+        if (ioctl(R.fd, USBDEVFS_REAPURBNDELAY, &u) == 0 && u == &g_out) R.out_busy = 0;
+    }
     if (R.out_busy) return -1;
     R.out_req = *q;
     if (submit(&g_out, R.ep_out, &R.out_req, sizeof R.out_req) < 0) return -1;
@@ -335,6 +372,7 @@ static int take_frame(unsigned bytes) {
 static int chunk(const req_t *q, const req_t *next) {
     rsp_t r;
     struct iqp_stats st;
+    R.chunk_t0 = now_us();
     if (read_exact(&r, sizeof r) < 0 || r.magic != MAGIC || r.cmd != CMD_IQ_STREAM_PACKED) return -1;
     const unsigned f = IQP_STATUS_FMT(r.status), n = IQP_STATUS_N(r.status);
     const unsigned bytes = (f == IQP_FMT_IQ8X4 ? n * 8u : f == IQP_FMT_PH8X2 ? n * 2u + IQP_PH8X2_PRELUDE :
@@ -347,8 +385,21 @@ static int chunk(const req_t *q, const req_t *next) {
     pthread_mutex_lock(&R.mu);
     R.st.ring_lost += st.lost; R.st.paused += st.paused; R.st.pauses += st.pauses;
     R.st.pack_cycles += (uint64_t)st.pack_cycles_hi << 32 | st.pack_cycles_lo; R.st.packed += st.samples; R.st.usb_cycles += (uint64_t)st.usb_cycles_hi << 32 | st.usb_cycles_lo;
+    R.st.cp_cycles += (uint64_t)st.cp_cycles_hi << 32 | st.cp_cycles_lo; R.st.copy_cycles += (uint64_t)st.copy_cycles_hi << 32 | st.copy_cycles_lo;
+    R.st.wait_ticks += st.wait_ticks; if (st.avail_max > R.st.avail_max) R.st.avail_max = st.avail_max;
+    R.st.fit_cycles += (uint64_t)st.fit_cycles_hi << 32 | st.fit_cycles_lo;
+    R.st.cp_wall += (uint64_t)st.cp_wall_hi << 32 | st.cp_wall_lo;
+    R.st.wait_cycles += (uint64_t)st.wait_hi << 32 | st.wait_lo;
+    R.st.spin_cycles += (uint64_t)st.spin_hi << 32 | st.spin_lo;
+    R.st.dma_bytes += (uint64_t)st.dma_bytes_hi << 32 | st.dma_bytes_lo;
+    R.st.dma_nsamp += st.dma_nsamp;
+    R.st.dup2 = st.dup2; R.st.probe_eq_e = st.probe_eq_e; R.st.probe_eq_o = st.probe_eq_o; R.st.probe_b_nz = st.probe_b_nz;
+    for (int k = 0; k < 4; k++) R.st.probe_w[k] = st.probe_w[k];
+    R.st.ch0_idx = st.ch0_idx; R.st.ch0_tpl = st.ch0_tpl; R.st.ch0_steps = st.ch0_steps; R.st.ch0_pk = st.ch0_pk; R.st.ch0_pg = st.ch0_pg; R.st.ch0_rb = st.ch0_rb; R.st.ch0_att_db10 = st.ch0_att_db10;
+    R.st.ticks += st.ticks; R.st.cpt = st.cycles_per_tick;
     pthread_mutex_unlock(&R.mu);
     R.good_us = now_us();
+    pthread_mutex_lock(&R.mu); R.st.chunks++; R.st.chunk_us += R.good_us - R.chunk_t0; pthread_mutex_unlock(&R.mu);
     return 0;
 }
 
@@ -399,6 +450,9 @@ static void gain_msg(gain_msg_t *m, int db) {
 /* Is this the firmware the addresses are for? The gains themselves may be ours, from a run that
  * was killed. */
 static int gain_known(void) {
+#if TG_GAIN_LAYOUT == 2
+    return 1;           /* N3 RFIC gain through CMD_N3_GAIN (LUT at 0x73002e34 + templates + CH1 SPI) */
+#else
     uint32_t v;
     for (unsigned i = 0; i < GAIN_TABLES; i++) {
         if (read_word(GAIN[i].addr, &v) < 0 || (v & 0xffffu) != (GAIN[i].a & 0xffffu)) return 0;
@@ -407,14 +461,34 @@ static int gain_known(void) {
     for (unsigned i = 0; i < DC_WORDS; i++)
         if (read_word(DC[i], &v) < 0 || (v & ~(DC_STOCK | 1u))) return 0;
     return 1;
+#endif
 }
 
 static int gain_set_idle(int db) {
+#if TG_GAIN_LAYOUT == 2
+    req_t q = { MAGIC, CMD_N3_GAIN, { 0, 0, 0, 0 } };
+    rsp_t r;
+    q.a[0] = (db == RADIO_GAIN_NONE) ? N3GAIN_RESTORE_ARG : n3gain_index_for_db(db);
+    q.a[1] = 0u;        /* CH1 only on N3 */
+    if (bulk(R.ep_out, &q, sizeof q, 1000) != (int)sizeof q || bulk(R.ep_in, &r, sizeof r, 3000) != (int)sizeof r) return -1;
+    if (r.magic != MAGIC || r.cmd != CMD_N3_GAIN) return -1;
+    /* the reply carries 16 bytes of payload (r21, r25, counts): drain it, or the next command
+     * reads it as its header (CMD_TUNE then fails as a transport error) */
+    uint8_t body[64];
+    for (uint32_t got = 0; got < r.len;) {
+        const uint32_t want = r.len - got < sizeof body ? r.len - got : (uint32_t)sizeof body;
+        const int n = bulk(R.ep_in, body, want, 3000);
+        if (n <= 0) return -1;
+        got += (uint32_t)n;
+    }
+    return r.status == 0u ? 0 : -1;
+#else
     gain_msg_t m;
     rsp_t r;
     gain_msg(&m, db);
     if (bulk(R.ep_out, &m, sizeof m, 1000) != (int)sizeof m || bulk(R.ep_in, &r, sizeof r, 3000) != (int)sizeof r) return -1;
     return r.magic == MAGIC && r.cmd == CMD_WRITE && r.status == m.q.a[0] ? 0 : -1;
+#endif
 }
 
 static int write_streaming(gain_msg_t *pm) {
@@ -433,12 +507,37 @@ static int write_streaming(gain_msg_t *pm) {
  * (beyond the search's own limit of two) about one in 500-1000 of these stalls L1C into an assert and the radio
  * restarts (stress, 2026-12-09); flights change gain about once a minute, so that is one restart in 8-16 hours. */
 #define SEARCH_STATE 0x71248f40u        /* the held search's state: 2 */
+#if TG_GAIN_LAYOUT == 2
+/* Gain change while streaming: the hook answers from its main loop after the current request, so
+ * the reply arrives on the queued IN URBs (read_exact), never a raw bulk read (which cannot see
+ * past the submitted URBs and fails). Mirrors G3's write_streaming. */
+static int gain_set_streaming_n3(int db) {
+    req_t q = { MAGIC, CMD_N3_GAIN, { 0, 0, 0, 0 } };
+    q.a[0] = (db == RADIO_GAIN_NONE) ? N3GAIN_RESTORE_ARG : n3gain_index_for_db(db);
+    q.a[1] = 0u;
+    if (submit(&g_out, R.ep_out, &q, (int)sizeof q) < 0) return -1;
+    R.out_busy = 1;
+    rsp_t r;
+    uint8_t body[64];
+    if (read_exact(&r, sizeof r) < 0 || r.magic != MAGIC || r.cmd != CMD_N3_GAIN) return -1;
+    for (uint32_t got = 0; got < r.len;) {
+        const uint32_t want = r.len - got < sizeof body ? r.len - got : (uint32_t)sizeof body;
+        if (read_exact(body, want) < 0) return -1;
+        got += want;
+    }
+    return r.status == 0u ? 0 : -1;
+}
+#endif
 static int gain_set_gapless(int db) {
+#if TG_GAIN_LAYOUT == 2
+    return gain_set_streaming_n3(db);
+#else
     gain_msg_t m;
     gain_msg(&m, db);
     m.w[m.q.a[0] - 1][0] = SEARCH_STATE;           /* instead of releasing the search */
     m.w[m.q.a[0] - 1][1] = 1u;
     return write_streaming(&m);
+#endif
 }
 
 void radio_gain(int db) {
@@ -528,11 +627,14 @@ static void *reader(void *arg) {
 int radio_start(int antennas, uint32_t flags) {
     /* IQP_FMT_PH8X2, IQP_FMT_IQ8_MRC4: 2 bytes a sample in frames (and transfers) twice as long: as many samples a frame, so the hook's cost
      * per frame stays spread as thin (raw frames of a quarter of the samples took it to 50 core cycles a sample) */
-    const int cp = (flags & IQP_F_CP_OFFLOAD) && (flags & IQP_F_FOUR) && antennas == RADIO_ALL;
-    const int four = !cp && (flags & IQP_F_FOUR) && antennas == RADIO_ALL, raw = four || ((flags & IQP_F_COMBINE) && antennas == RADIO_ALL);
+    const int cp_fm = TG_TUNE_LAYOUT == 2 && (flags & IQP_F_CP_FM);
+    const int cp = TG_CAPS_CP && !cp_fm && (flags & IQP_F_CP_OFFLOAD) && (flags & IQP_F_FOUR) && antennas == RADIO_ALL;
+    const int four = !cp && !cp_fm && (flags & IQP_F_FOUR) && antennas == RADIO_ALL;
+    const int raw = four || (!cp_fm && (flags & IQP_F_COMBINE) && antennas == RADIO_ALL);
     const unsigned hdr = (unsigned)sizeof(struct iqp_frame_hdr);
-    R.urb = four ? RADIO_FRAME_MAX : raw || cp ? RADIO_FRAME_2 : RADIO_FRAME;
+    R.urb = cp_fm ? RADIO_FRAME : four ? RADIO_FRAME_MAX : raw || cp ? RADIO_FRAME_2 : RADIO_FRAME;
     R.first = (req_t){ MAGIC, CMD_IQ_STREAM_PACKED, { CHUNK, (uint32_t)antennas,
+        cp_fm ? RADIO_FRAME - hdr :
         four ? (RADIO_FRAME_MAX - 1024u - hdr) / 8u : cp ? (RADIO_FRAME_2 - hdr - IQP_IQ8_MRC4_PRELUDE) / 2u :
         raw ? (RADIO_FRAME_2 - hdr - IQP_PH8X2_PRELUDE) / 2u : RADIO_FRAME - hdr, flags | IQP_F_KEEP } };
     __atomic_store_n(&R.stop, 0, __ATOMIC_RELEASE); R.wr = R.rd = 0; R.carry = 0;

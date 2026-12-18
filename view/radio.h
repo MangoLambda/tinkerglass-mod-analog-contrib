@@ -6,6 +6,7 @@
 #define ANALOG_RADIO_H
 #include <stdint.h>
 #include "iq_pack.h"
+#include "../gen/tg_analog_contract.h"
 
 #define RADIO_RATE      15360000u
 #define RADIO_FRAME_2   16384u          /* two antennas (IQP_FMT_PH8X2), 8182 samples, or four combined on the radio (IQP_FMT_IQ8_MRC4), 8176, 0.53 ms like a phase frame */
@@ -30,7 +31,13 @@ typedef struct {
     uint32_t frames, overruns, restarts; int failed;
     /* from the radio's reports: samples lost to its ring and to its pauses, pauses, gain changes, the packer's
      * cycles, and how long the stream had been silent when it last broke */
-    uint64_t ring_lost, paused, pack_cycles, packed, usb_cycles;
+    uint64_t ring_lost, paused, pack_cycles, packed, usb_cycles, cp_cycles, copy_cycles;
+    uint64_t wait_ticks, ticks; uint32_t avail_max, cpt;
+    uint64_t fit_cycles, cp_wall, wait_cycles, spin_cycles, dma_bytes, dma_nsamp;
+    uint32_t dup2, probe_eq_e, probe_eq_o, probe_b_nz, probe_w[4];
+    uint32_t ch0_idx, ch0_tpl, ch0_steps, ch0_pk, ch0_pg, ch0_rb;
+    int ch0_att_db10;
+    uint64_t chunks; uint64_t chunk_us;
     uint32_t pauses, gains, silent_ms;
 } radio_stats_t;
 
@@ -39,7 +46,7 @@ int  radio_hooked(void);                /* only looks */
 int  radio_park(int wait_ms, const volatile int *stop);     /* just after its start: its search away from O4's channels */
 int  radio_ready(void);                 /* the hook, and the firmware's tables are filled in */
 int  radio_tune(int mhz);               /* only while not streaming */
-#define RADIO_ALL       0x0f            /* the radio sends the best antenna, millisecond by millisecond (IQP_FMT_ANT) */
+#define RADIO_ALL       TG_ANTS_MASK    /* the platform's receivers (0x0f G3, 0x0c N3); with meter support the hook sends the best one / pair */
 int  radio_start(int antennas, uint32_t flags);     /* RADIO_ALL, or 1, 2, 4 or 8 for one of them */
 /* Receive gain in dB on the radio's own scale. While streaming a change costs no samples (a few lines); at 20 MHz about
  * one in 500-1000 stalls the radio, which then restarts (radio.c) */

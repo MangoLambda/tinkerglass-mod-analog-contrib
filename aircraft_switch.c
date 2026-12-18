@@ -311,6 +311,7 @@ void test_reset(void)
 #else   /* the device side ---------------------------------------------------- */
 
 #include <dlfcn.h>
+#include "tg_sym.h"
 
 static void resolve(void *h, ew_syms_t *s)
 {
@@ -330,7 +331,7 @@ static void resolve(void *h, ew_syms_t *s)
     /* The vtable slots (bound by symbol) and the GOT hold the first
      * definition: a preloaded mod's wrapper if there is one (stock_ui.c's for
      * onCommit), else DJI's. Checked against it and chained through it. */
-#define FIRST(field, name) (*(void **)(&s->field) = dlsym(RTLD_DEFAULT, name))
+#define FIRST(field, name) (*(void **)(&s->field) = tg_sym(name))
     FIRST(size, "DuStatusMenuUavSwitchItemMenuDataSource_Size");
     FIRST(at, "DuStatusMenuUavSwitchItemMenuDataSource_At");
     FIRST(set, "DuStatusMenuUavSwitchDataSource_OnSetToSetUavType");
@@ -382,19 +383,18 @@ int tg_mod_init(const tg_host *host)
     if (fd >= 0) close(fd);
     buf[n > 0 ? n : 0] = 0;
     if (!build_ok(buf)) {
-        /* The offsets above are for this one build; on anything else the
-           pointer checks would fail anyway, but fail before patching. */
-        TG_LOG(H, TG_WARN, "off: needs fw 01.00.1600 (build 38460)");
-        return 0;
+        /* The offsets above are for this one build; on anything else (N3: 29024) the
+           stock-menu hooks are left alone; the entry thread below still runs the radio service. */
+        TG_LOG(H, TG_INFO, "stock menu hooks off: needs G3 fw 01.00.1600 (build 38460)");
+    } else {
+        pthread_t th;
+        pthread_attr_t a;
+        pthread_attr_init(&a);
+        pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+        int r = pthread_create(&th, &a, worker, NULL);
+        pthread_attr_destroy(&a);
+        if (r != 0) TG_LOG(H, TG_ERROR, "off: no worker thread");
     }
-
-    pthread_t th;
-    pthread_attr_t a;
-    pthread_attr_init(&a);
-    pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
-    int r = pthread_create(&th, &a, worker, NULL);
-    pthread_attr_destroy(&a);
-    if (r != 0) TG_LOG(H, TG_ERROR, "off: no worker thread");
     if (analog_entry_start(host) != 0)   /* consumes the press files */
         TG_LOG(H, TG_ERROR, "off: no entry thread");
     return 0;   /* everything above only declined; the start stays healthy */

@@ -40,6 +40,7 @@
 #define IQP_FMT_PH8X2    3u   /* two antennas: a 4-byte prelude, then [phase a, phase b] a sample (a: the lower antenna) */
 #define IQP_FMT_IQ8X4    4u   /* four antennas: [I0 Q0 I1 Q1 I2 Q2 I3 Q3] int8 a sample, as the dump engine writes them */
 #define IQP_FMT_IQ8_MRC4 5u   /* four antennas combined on CP: 16-byte prelude (4 x uint32 ant_p), then [I Q] int8 a sample: the goggles filter it and take the phase */
+#define IQP_FMT_FM8      6u   /* N3 CP offload: one signed FM discriminator byte a sample (1/256 turn), already demodulated on the CP */
 #define IQP_IQ8_MRC4_PRELUDE 16u
 #define IQP_IQ8_MRC4_UP(w)   ((w) >> 24)          /* in the prelude's first word: the samples are this many bits finer, 0 .. 3 */
 #define IQP_IQ8_MRC4_POWER(w) ((w) & 0xffffffu)   /* in each of its words; the top bytes of the second and third: headband.h */
@@ -100,6 +101,7 @@ struct iqp_frame_hdr {
 #define IQP_F_FAST_GAIN 0x100000u /* with IQP_F_HOLD: the hook follows the level itself (fastgain.h). Each frame's `shift`
                                      is then its samples' gain in dB + IQP_GAIN_ZERO, or 0 while the hook leaves the gain alone */
 #define IQP_F_CP_OFFLOAD 0x200000u /* with IQP_F_FOUR: run 4-antenna MRC on Sparrow2 CP core and send IQP_FMT_IQ8_MRC4 (4x less USB) */
+#define IQP_F_CP_FM     0x400000u /* N3 layout 2: run the 2-chain FM discriminator on the CP and send IQP_FMT_FM8 (1 byte/sample) */
 #define IQP_GAIN_ZERO   100
 #define IQP_GAIN_LEAST  16        /* below: a packing shift, from a hook of before this flag that is still in the radio.
                                      The lowest gain is about 34 */
@@ -129,6 +131,29 @@ struct iqp_stats {
     uint32_t usb_cycles_hi;
     uint32_t paused;            /* samples not received because the receiver paused */
     uint32_t pauses;            /* how many pauses */
+    uint32_t cp_cycles_lo;      /* core cycles spent waiting for the CP job */
+    uint32_t cp_cycles_hi;
+    uint32_t copy_cycles_lo;    /* core cycles copying the CP output into the frame */
+    uint32_t copy_cycles_hi;
+    uint32_t wait_ticks;        /* VTASK_DELAY(1) calls while waiting for ring data */
+    uint32_t avail_max;         /* largest unread ring span seen (bytes) */
+    uint32_t fit_cycles_lo;     /* core cycles spent fitting DC segments (AP, outside the CP job) */
+    uint32_t fit_cycles_hi;
+    uint32_t dup2;              /* dup2 probe result */
+    uint32_t probe_eq_e, probe_eq_o, probe_b_nz;
+    uint32_t probe_w[4];
+    uint32_t cp_wall_lo, cp_wall_hi;
+    uint32_t wait_lo, wait_hi;      /* AP cycles spent waiting for ring data in the fit step */
+    uint32_t spin_lo, spin_hi;      /* AP cycles spent waiting for the CP job in the (D) step */
+    uint32_t dma_bytes_lo, dma_bytes_hi;  /* ring bytes the DMA write pointer advanced during this request */
+    uint32_t dma_nsamp;             /* samples sent in this request (for the ratio) */
+    uint32_t ch0_idx;               /* N3 CH0 (ANT2/ANT3) gain table index, 0 = not programmed yet */
+    uint32_t ch0_tpl;               /* 0x10000 | r25<<8 | r2d the CH0 templates are patched to */
+    uint32_t ch0_steps;             /* CH0/AGC gain writes confirmed by readback */
+    uint32_t ch0_pk;                /* last CH0 AGC epoch envelope */
+    uint32_t ch0_pg, ch0_rb;        /* CH0 page read and r25/r2d readback (for diagnostics) */
+    int32_t  ch0_att_db10;          /* CH0 AGC attenuation relative to idx 4, in 0.1 dB (for the signal meter) */
+
 };
 
 #define IQP_PROBE_MAGIC 0x52505149u   /* "IQPR" */

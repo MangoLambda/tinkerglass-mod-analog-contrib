@@ -1,5 +1,188 @@
 {
   "$comment": "The analog mod's own values; docs/mods.md \"A mod's own contract\".",
+  "radio": {
+    "$comment": "The radio's receive hook and the boot loader tables view/load.c writes before it starts (view/load.c, hook/hook.c). Addresses are the boot loader's view of the radio's memory. Every band entry is checked against its stock word before writing; a stock word of 0 means not verified on that platform and is not checked (zv300: only 0x71047e3c = 0x0a8009eb was checked live by analog-n3). Symbols are the application firmware's Thumb-2 functions (bit 0 set); 0x6110bcc9/ca..d1 are the boot loader's jump table by partition (mb address 0x06 = start the firmware). zv902 = Goggles 3 fw 01.00.1600; zv300 = Goggles N3 fw 01.00.0900 (values from analog-n3).",
+    "hook_at": 331776,
+    "hook_max": 24576,
+    "hook_min": 1024,
+    "download": 1628602368,
+    "lk_after_ap": 1628486857,
+    "lk_after_data": [1628486858, 1628486859, 1628486860, 1628486861, 1628486862, 1628486864, 1628486865],
+    "start_slot": { "zv902": 2200, "zv300": 2192 },
+    "start_word": { "zv902": 42533, "zv300": 165761 },
+    "band_addr": {
+      "zv902": [1896116344, 1896116356, 1896116360, 1896116368, 1896125428, 1896125432, 1896125448, 1896125452],
+      "zv300": [1896119856, 1896119868, 1896119872, 1896119880, 1896132692, 1896132696, 1896132708, 1896132712]
+    },
+    "band_stock": {
+      "zv902": [166332652, 176163307, 5725500, 179505793, 149686408, 176228843, 9830655, 36110386],
+      "zv300": [0, 176163307, 0, 0, 0, 0, 0, 0]
+    },
+    "band_ours": {
+      "zv902": [0, 182388972, 5470500, 0, 2184, 2284, 32768000, 36110336],
+      "zv300": [0, 182388972, 5470500, 0, 2184, 2284, 100, 500]
+    },
+    "l1c_dump_base_ptr": { "zv902": 1897932672, "zv300": 1897930204 },
+    "l1c_rxdfe_dump_ctl": { "zv902": 1897936436, "zv300": 1897934436 },
+    "iq_dump_fallback": 1342308352
+  },
+  "symbols": {
+    "$comment": "The radio application firmware's Thumb-2 functions (bit 0 set), per platform, used by hook/hook.c. zv300 values from analog-n3 (N3 fw 01.00.0900).",
+    "omc_init": { "zv902": 42533, "zv300": 165761 },
+    "kal_task_create": { "zv902": 123857, "zv300": 144273 },
+    "vtask_delay": { "zv902": 202761, "zv300": 239577 },
+    "xtask_get_tick": { "zv902": 217325, "zv300": 259817 },
+    "dev_find_name": { "zv902": 58129, "zv300": 58573 },
+    "dev_open_id": { "zv902": 58221, "zv300": 58665 },
+    "dev_read": { "zv902": 58265, "zv300": 58709 },
+    "dev_write": { "zv902": 58405, "zv300": 58849 }
+  },
+  "tune": {
+    "$comment": "The L1C scan/tune words and where it reports what is tuned, per platform. layout 1 (zv902 Goggles 3): scan_bw/slot_a/slot_bw/slot_b/slot_b_bw are G3 SCAN_SLOT0_A, SLOT1_A, SLOT1_BW, SLOT0_B, SLOT1_B; cur_nf_shift 0 (channel in the low 16 bits of cur_nf); stock restored for digital O4. layout 2 (zv300 Goggles N3, values and layout from analog-n3, live on fw 01.00.0900): scan_bw = L1C_SCAN_BW (bandwidth in the high 16 bits), slot_a = SCAN_SLOT0, slot_bw = SCAN_SLOT1; tune writes two words ((slot_a & 0xffff) | nf<<16, (slot_bw & 0xffff0000) | nf); cur_nf_shift 16 (channel in the high 16 bits); restore sets the bandwidth to 5 and stock[1], stock[2]. slot_b and slot_b_bw are unused on zv300. wide_default: 20 MHz (1) on zv902; 10 MHz (0) on zv300, where analog-n3 found only the 15.36 MSPS tune working (bw code 5 still runs 15.36 MSPS).",
+    "layout": { "zv902": 1, "zv300": 2 },
+    "cur_nf": { "zv902": 1898221436, "zv300": 1898155436 },
+    "scan_bw": { "zv902": 1898474160, "zv300": 1898263324 },
+    "slot_a": { "zv902": 1898474168, "zv300": 1898263332 },
+    "slot_bw": { "zv902": 1898474172, "zv300": 1898263336 },
+    "slot_b": { "zv902": 1898474180, "zv300": 0 },
+    "slot_b_bw": { "zv902": 1898474184, "zv300": 0 },
+    "cur_nf_shift": { "zv902": 0, "zv300": 16 },
+    "wide_default": { "zv902": 1, "zv300": 0 },
+    "stock": { "zv902": [264704, 139853825, 5, 264704, 329814], "zv300": [0, 167772672, 67670, 0, 0] }
+  },
+  "search": {
+    "$comment": "The O4 search's hold word and receiver-count code words (Goggles 3 only): hold 1 on zv902. Goggles N3 holds the search with the zero-seize stub instead (analog-n3, from OpenN3Display); hold 0: none of these addresses are touched on zv300.",
+    "hold": { "zv902": 1, "zv300": 0 },
+    "br": { "zv902": 1929553552, "zv300": 0 },
+    "stock": { "zv902": 3760709958, "zv300": 0 },
+    "hold_word": { "zv902": 3776635163, "zv300": 0 },
+    "rx_count": { "zv902": 1929574568, "zv300": 0 },
+    "rx_count_stock": { "zv902": 4263507963, "zv300": 0 },
+    "rx_count_all": { "zv902": 3204466184, "zv300": 0 }
+  },
+  "cal": {
+    "$comment": "L1C start-up calibration tables, group 2 (5.8 GHz): mode_g2 and result_g2 are antenna 0's; mode words step 0x1c (byte 2 receive mode, +0x04.. taps), result copies step 0x24 (+0x90 mode, +0x94.. taps, +0xb0 valid). dc_words are the RXDFE DC-control words (+0x14) of the lower groups: dc_stock is quick+slow, dc_track slow only (dc_quick cleared). layout 1 = zv902 (Goggles 3, from the hook and view/radio.c); layout 2 = zv300 (Goggles N3, from analog-n3: mode_g2 0x731d1b24 + 2*0x70, result_g2 0x73195a90 + 2*0x120, DC words of groups 1..3).",
+    "layout": { "zv902": 1, "zv300": 2 },
+    "mode_g2": { "zv902": 1897983024, "zv300": 1931287556 },
+    "result_g2": { "zv902": 1931037488, "zv300": 1931042000 },
+    "dc_words": { "zv902": [1897982932, 1897982960, 1897982988, 1897983016, 1897983044, 1897983072, 1897983100, 1897983128], "zv300": [1931287464, 1931287492, 1931287520, 1931287548, 1931287576, 1931287604, 1931287632, 1931287660, 1931287688, 1931287716, 1931287744, 1931287772] },
+    "dc_stock": 16777472,
+    "dc_track": 256,
+    "dc_quick": 16777216
+  },
+  "ring": {
+    "$comment": "The receive ring and frame buffer in SHARERAM: base, ms = ring length in 122880-byte subframes (zv902 6 subframes at 0x732f0000, measured quiet at 20 MHz on Goggles 3; zv300 3 subframes at 0x732a0000 = 0x732a0000..0x732fa000, above stock's 0x73200000..0x7329dfff buffers and below the 0x7330d000 stock RXDFE area that analog-n3 found needs the seize fix, with the 64 KiB frame buffer right after at 0x732fa000). mpu_srd/mpu_rasr are MPU region 13 (2 MiB at 0x73200000) subregion disable mask and RASR: zv902 caches 0x732c0000..0x733bffff (SRD 0x87), zv300 caches 0x73280000..0x733bffff (SRD 0x83).",
+    "base": { "zv902": 1932460032, "zv300": 1932132352 },
+    "ms": { "zv902": 6, "zv300": 3 },
+    "out": { "zv902": 1933197312, "zv300": 1932500992 },
+    "mpu_srd": { "zv902": 135, "zv300": 131 },
+    "mpu_rasr": { "zv902": 319522601, "zv300": 319521577 }
+  },
+  "cp": {
+    "$comment": "Sparrow2 CP offload hook facts per platform (hook/cp_offload.h, hook/cp_hook.c, view/load.c; disabled on zv300 by caps.cp until ported). layout 1 = zv902 Goggles 3: 4-antenna MRC4, one-word idle patch at 0x70004118 (e7fdbf30 -> b9f2f06a), CP ITCM hook 0x7006e500 (6912 B), output 0x611f0000, CP .bss 0x611fe000, control page 0x611ff000 with AP magic at +0x40, req_seq +0x44, op +0x48, flags +0x4c, src +0x50, dst +0x54, n_samps +0x58, dc +0x5c, active_hint +0x60, op RESET=1 MRC4_IQ8=2. layout 2 = zv300 Goggles N3 (analog-n3/OpenN3Display): 2-chain FM demod (ops DEMOD_15M=2, 7M_BW=3, RESET=4; flags DUAL_MRC bit 0, DUP2 bit 1, IF_FILTER bit 2, CLICK_BLANK bit 4, SEED_DC bit 6; no MRC4), two-word idle patch at 0x70003bc4 (bf30ff2b -> f06aff2b) and 0x70003bc8 (0000e7fd -> 0000bc9b) (idle at 2-byte-aligned 0x70003bc6), hook at 0x7006e500 (<=6912 B), CP .bss 0x611fe000, control page 0x611ff000 with AP magic at +0x50, req_seq +0x54, op +0x58, flags +0x5c, src +0x60, dst +0x64, n_samps +0x68, active_hint +0x7c, n_seg +0x80, seg[40][3] +0x88. Unknown N3 values are 0.",
+    "layout": { "zv902": 1, "zv300": 2 },
+    "hook_load_global": { "zv902": 1879500032, "zv300": 1879500032 },
+    "hook_max": { "zv902": 6912, "zv300": 6912 },
+    "out_addr": { "zv902": 1629421568, "zv300": 1629421568 },
+    "bss_addr": { "zv902": 1629478912, "zv300": 1629478912 },
+    "ctrl_addr": { "zv902": 1629483008, "zv300": 1629483008 },
+    "idle_at": { "zv902": 1879064856, "zv300": 1879063492 },
+    "idle_orig": { "zv902": 3892166448, "zv300": 3207659307 },
+    "idle_ours": { "zv902": 3119706218, "zv300": 4033543979 },
+    "idle2_at": { "zv902": 0, "zv300": 1879063496 },
+    "idle2_orig": { "zv902": 0, "zv300": 59389 },
+    "idle2_ours": { "zv902": 0, "zv300": 48283 },
+    "ctrl_ap_magic": { "zv902": 64, "zv300": 80 },
+    "ctrl_req_seq": { "zv902": 68, "zv300": 84 },
+    "ctrl_op": { "zv902": 72, "zv300": 88 },
+    "ctrl_flags": { "zv902": 76, "zv300": 92 },
+    "ctrl_src": { "zv902": 80, "zv300": 96 },
+    "ctrl_dst": { "zv902": 84, "zv300": 100 },
+    "ctrl_n_samps": { "zv902": 88, "zv300": 104 },
+    "ctrl_active_hint": { "zv902": 96, "zv300": 124 },
+    "ctrl_n_seg": { "zv902": 0, "zv300": 128 },
+    "op_reset": { "zv902": 1, "zv300": 4 },
+    "op_mrc4": { "zv902": 2, "zv300": 0 },
+    "op_demod_15m": { "zv902": 0, "zv300": 2 },
+    "op_7m_bw": { "zv902": 0, "zv300": 3 }
+  },
+  "gain": {
+    "$comment": "Receiver gain control. zv902 Goggles 3: fast gain in the AP hook writes the two RF chips over SPI buses (RF_BUS(i) = rf_bus + rf_bus_stride*(i>>1): page register rf_bus_word then gain register reg_even/reg_odd with rf_bus_go, poll done bit, rf_bus_ack; L1C_GAIN_WORD(i) at l1c_gain_word+4i, band table pointer at l1c_gain_table). zv300 Goggles N3 (analog-n3/OpenN3Display; needs bench confirmation before hook code uses it): RFIC gain LUT pointer at l1c_gain_table (0x7126c0e0), fallback 0x73002e34 inside 0x73000000..0x73017f00, 17 words 0x16..0x06 (first words 0x16,0x15,0x14 checked), live SPI writes only CH1 0x52009000 (page 0x7c), CH0 templates in DTCM 0x71266008..0x71273fe8 patched in 2 KiB slices (pattern 0780 7c00 25xx 2dxx); analog-n3 daemon AGC defaults: default gain 0x1211, peak window hi 620 lo 130, 20 retries 3 s apart, overload hold 60 s, hybrid antenna single idx 9 / dual idx 6 / single N 12; N3 AUTO gain steps off. G3-only fields are 0 on zv300.",
+    "rf_bus": { "zv902": 1375766528, "zv300": 0 },
+    "rf_bus_stride": { "zv902": 2048, "zv300": 0 },
+    "rf_bus_word": { "zv902": 20, "zv300": 0 },
+    "rf_bus_go": { "zv902": 28, "zv300": 0 },
+    "rf_bus_done": { "zv902": 68, "zv300": 0 },
+    "rf_bus_ack": { "zv902": 80, "zv300": 0 },
+    "reg_even": { "zv902": 9472, "zv300": 0 },
+    "reg_odd": { "zv902": 11520, "zv300": 0 },
+    "l1c_gain_word": { "zv902": 1898364968, "zv300": 0 },
+    "l1c_gain_table": { "zv902": 1898365152, "zv300": 1898365152 },
+    "lut_fallback": { "zv902": 0, "zv300": 1929391668 },
+    "lut_range_lo": { "zv902": 0, "zv300": 1929379840 },
+    "lut_range_hi": { "zv902": 0, "zv300": 1929477888 },
+    "lut_words": { "zv902": 0, "zv300": 17 },
+    "lut_first": { "zv902": 0, "zv300": 22 },
+    "lut_last": { "zv902": 0, "zv300": 6 },
+    "spi_ch0": { "zv902": 0, "zv300": 1375766528 },
+    "spi_ch1": { "zv902": 0, "zv300": 1375768576 },
+    "ch_page": { "zv902": 0, "zv300": 124 },
+    "templates_lo": { "zv902": 0, "zv300": 1898340360 },
+    "templates_hi": { "zv902": 0, "zv300": 1898397672 },
+    "template_slice": { "zv902": 0, "zv300": 2048 },
+    "agc_default": { "zv902": 0, "zv300": 4625 },
+    "agc_peak_hi": { "zv902": 0, "zv300": 620 },
+    "agc_peak_lo": { "zv902": 0, "zv300": 130 },
+    "agc_retries": { "zv902": 0, "zv300": 20 },
+    "agc_retry_ms": { "zv902": 0, "zv300": 3000 },
+    "agc_overload_s": { "zv902": 0, "zv300": 60 },
+    "ch0_shadow": { "zv902": 0, "zv300": 1898397216 },
+    "layout": { "zv902": 1, "zv300": 2 },
+    "n3_spi_trg": { "zv902": 0, "zv300": 10756129 },
+    "n3_spi_trg_ch0": { "zv902": 0, "zv300": 10756097 },
+    "n3_spi_mode_wr": { "zv902": 0, "zv300": 1920 },
+    "n3_spi_mode_rd": { "zv902": 0, "zv300": 12584833 },
+    "n3_spi_reg_w1": { "zv902": 0, "zv300": 16 },
+    "n3_spi_reg_w2": { "zv902": 0, "zv300": 20 },
+    "n3_spi_reg_rd": { "zv902": 0, "zv300": 24 },
+    "n3_spi_reg_go": { "zv902": 0, "zv300": 28 },
+    "n3_spi_reg_done": { "zv902": 0, "zv300": 68 },
+    "n3_spi_reg_ack": { "zv902": 0, "zv300": 80 },
+    "n3_tpl_scan_lo": { "zv902": 0, "zv300": 1898303488 },
+    "n3_tpl_scan_hi": { "zv902": 0, "zv300": 1898366912 },
+    "n3_tpl_max": { "zv902": 0, "zv300": 64 }
+  },
+  "rxdfe": {
+    "$comment": "The four receiver chains' counters: ticks at ticks_base + 0x1000*i (1 kHz; on zv300 only chains 2 and 3 tick) and the power meter at power_base + 0x1000*i. zv300 power register is not known (analog-n3 reads CP mean/peak instead) and is never read while ants.meters is 0.",
+    "ticks_base": { "zv902": 1375998136, "zv300": 1375998136 },
+    "power_base": { "zv902": 1375998008, "zv300": 0 }
+  },
+  "ants": {
+    "$comment": "The receiver chains: mask = dump engine antenna bits that exist (zv902 all four; zv300 RXDFE2+3 only = 0x0c, from analog-n3), count, all = settings combine value for the most antennas (zv902 2 = all four combined, zv300 1 = two combined), default = combine default, meters = 1 when the hook can pick the best antenna from RXDFE tick/power counters (zv300 addresses not verified yet: 0, best one uses the lowest receiver of the mask).",
+    "mask": { "zv902": 15, "zv300": 12 },
+    "count": { "zv902": 4, "zv300": 2 },
+    "all": { "zv902": 2, "zv300": 1 },
+    "default": { "zv902": 2, "zv300": 1 },
+    "meters": { "zv902": 1, "zv300": 0 }
+  },
+  "caps": {
+    "$comment": "Hardware features the port has for a platform: 1 = yes, 0 = not yet (compiled out or ignored). zv902 (Goggles 3 fw 01.00.1600) has all of them; zv300 (Goggles N3 fw 01.00.0900): cp = CP offload (zv300 uses the N3 2-chain FM hook + FM8 stream; offline-tested, not hardware-verified), capture/record = DJI's capture loop and recorder hooks are Goggles 3 only, clock = no tested panel PLL on the N3, gfsk = 2.4 GHz agent pins not verified yet.",
+    "cp": { "zv902": 1, "zv300": 1 },
+    "capture": { "zv902": 1, "zv300": 0 },
+    "record": { "zv902": 1, "zv300": 0 },
+    "clock": { "zv902": 1, "zv300": 0 },
+    "gfsk": { "zv902": 1, "zv300": 0 }
+  },
+  "seize": {
+    "$comment": "The Goggles N3 zero-seize gate (design and stub words from OpenN3Display via analog-n3): a 48-byte stub at 0x73068000 in L1C2 RAM hooks the final IPC send (bl at 0x73052e1e, two words at 0x73052e1c/0x73052e20) and always forwards; when the uncached L1C DTCM flag (AP view 0x7124fff0) is 1 it also zeroes byte [r0+0x17] of the 0xc44b decode request, which stops the stock 6 ms receiver seizes, and it points the stock RXDFE DMA pointers at 0x73200000. Flag 0 during boot, tune and digital restore (stock pass-through). verify_word is the stock word at hook_at that is checked before patching; hook_ours are the two patched words. zv902: none (0).",
+    "enable": { "zv902": 0, "zv300": 1 },
+    "flag": { "zv902": 0, "zv300": 1898250224 },
+    "stub_at": { "zv902": 0, "zv300": 1929805824 },
+    "stub_words": { "zv902": [], "zv300": [3223648479, 268499164, 2307043673, 1129050700, 3506848410, 1975656960, 1640122884, 1648517634, 4159922818, 3204496873, 537198576, 1931476992] },
+    "hook_at": { "zv902": 0, "zv300": 1929719324 },
+    "hook_stock": { "zv902": [], "zv300": [4027074080] },
+    "hook_ours": { "zv902": [], "zv300": [4027926048, 2954229999] }
+  },
   "record": {
     "$comment": "DJI's recordings (record.c, movtime.c): DJI_nnnn.MOV in DCIM's folders on the SD card, as DJI's media service names them. After a recording of ours stops, its files get frame times that add up to the time it took: they are looked for until settle_ms after the stop, and one of fewer than min_frames frames, or whose frames do not last the time between the presses within slack_ms for a whole number of fields (frames lost), is left as it is.",
     "dcim": "/mnt/media_rw/sdcard0/DCIM",
@@ -37,5 +220,10 @@
     "version": 32,
     "fixed": "dji,no-change-rate",
     "most_ppm": 100
+  },
+
+  "paths": {
+    "$comment": "Where the analog service binary is installed (entry.c g_view). zv902: relative to the mod's files dir in the versioned layout. zv300 (flat enforcing backend): the flat /vendor file, because dji_services cannot execute files under /data.",
+    "view_bin": { "zv902": "bin/analog_view", "zv300": "/vendor/tg_analog_analog_view" }
   }
 }

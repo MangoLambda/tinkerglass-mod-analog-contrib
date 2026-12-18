@@ -41,6 +41,21 @@
 #include "record.h"
 #include "stock_ui.h"
 #include "tg_analog_contract.h"
+#include "tg_sym.h"
+
+#if !TG_CAPS_RECORD
+/* Goggles N3 (contract caps.record = 0): DJI's recorder and its hooks are Goggles 3 only */
+void record_start(const tg_host *host) { (void)host; }
+int record_runs(void) { return 0; }
+int record_press(int trigger, int long_press) { (void)trigger; (void)long_press; return 0; }
+void record_step(int analog, const char *status) { (void)analog; (void)status; }
+int record_wanted(int trigger, int long_press, int running) { (void)trigger; (void)long_press; (void)running; return 0; }
+int record_rate(int start, int standard, int idle, int pending, uint32_t num, uint32_t den, uint32_t *to_num, uint32_t *to_den)
+{
+    (void)start; (void)standard; (void)idle; (void)pending; (void)num; (void)den; (void)to_num; (void)to_den;
+    return 0;
+}
+#else
 
 enum { BY_QUICK_BAR = RECORD_BY_QUICK_BAR, BY_TOOL_BAR, BY_DEBUG_UI, BY_RC, BY_MOTOR_UP, BY_MOTOR_OFF };
 enum { IDLE = 1, STARTING, RECORDING, STOPPING };       /* media_rec_record_status_e */
@@ -294,7 +309,7 @@ __attribute__((visibility("default")))
 void _ZN11GlassCoolie27handleRecordCaptureKeyEventEbh(void *self, _Bool long_press, unsigned char trigger)
 {
     static void (*real)(void *, _Bool, unsigned char);
-    if (!real) real = (void (*)(void *, _Bool, unsigned char))dlsym(RTLD_NEXT, "_ZN11GlassCoolie27handleRecordCaptureKeyEventEbh");
+    if (!real) real = (void (*)(void *, _Bool, unsigned char))tg_sym_next("_ZN11GlassCoolie27handleRecordCaptureKeyEventEbh", (const void *)_ZN11GlassCoolie27handleRecordCaptureKeyEventEbh);
     if (!record_press(trigger, long_press) && real) real(self, long_press, trigger);
 }
 
@@ -441,13 +456,13 @@ void record_step(int analog, const char *status)
 void record_start(const tg_host *host)
 {
     H = host;
-    void *get = dlsym(RTLD_DEFAULT, "_ZN13RecordManager11getInstanceEv");
-    *(void **)&R.start = dlsym(RTLD_DEFAULT, "_ZN13RecordManager11startRecordEv");
-    *(void **)&R.stop = dlsym(RTLD_DEFAULT, "_ZN13RecordManager10stopRecordEv");
-    *(void **)&R.state = dlsym(RTLD_DEFAULT, "_ZN13RecordManager11getRecStateEv");
-    R.instance = dlsym(RTLD_DEFAULT, "_ZN13RecordManager9mInstanceE");
-    *(void **)&P.get = dlsym(RTLD_DEFAULT, "media_recorder_get_param");
-    *(void **)&P.set = dlsym(RTLD_DEFAULT, "media_recorder_set_param");
+    void *get = tg_sym("_ZN13RecordManager11getInstanceEv");
+    *(void **)&R.start = tg_sym("_ZN13RecordManager11startRecordEv");
+    *(void **)&R.stop = tg_sym("_ZN13RecordManager10stopRecordEv");
+    *(void **)&R.state = tg_sym("_ZN13RecordManager11getRecStateEv");
+    R.instance = tg_sym("_ZN13RecordManager9mInstanceE");
+    *(void **)&P.get = tg_sym("media_recorder_get_param");
+    *(void **)&P.set = tg_sym("media_recorder_set_param");
     if (get && R.start && R.stop && R.state) *(void **)&R.get = get;
     else TG_LOG(H, TG_WARN, "no recording while analog: missing symbols");
     if (!R.instance || !P.get || !P.set) {
@@ -455,3 +470,5 @@ void record_start(const tg_host *host)
         TG_LOG(H, TG_WARN, "recording: the frame rate and times of DJI's files stay as DJI has them: missing symbols");
     }
 }
+
+#endif /* TG_CAPS_RECORD */

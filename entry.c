@@ -37,12 +37,16 @@
 
 #include "files_lock.h"
 #include "tg.h"
+#include "tg_analog_contract.h"
 #include "tg_request.h"
 #include "tg_status.h"
 #include "entry.h"
 #include "record.h"
 #include "see_through.h"
 #include "stock_ui.h"
+#if TG_TUNE_LAYOUT == 2
+#include "tg_sym.h"
+#endif
 
 #define ENTER_FRESH_MS 5000
 #define POLL_MS 250
@@ -332,7 +336,8 @@ static void service_start(void)
     static char *env[256];
     int n = 0;
     for (int i = 0; environ[i] && n < 255; i++)
-        if (strncmp(environ[i], "LD_PRELOAD=", 11) && strncmp(environ[i], "TG_", 3)) env[n++] = environ[i];
+        if (strncmp(environ[i], "LD_PRELOAD=", 11) &&
+            (strncmp(environ[i], "TG_", 3) || !strncmp(environ[i], "TG_CURRENT_DIR=", 15))) env[n++] = environ[i];
     env[n] = NULL;
     char *argv[] = { g_view, (char *)"serve", g_hook, NULL };
     pid_t pid = fork();
@@ -457,9 +462,163 @@ static void no_signal(const char *status, char *out, size_t n)
              ch ? (int)strcspn(ch, "\n") : 0, ch ? ch : "", kv_int(status, "freq_mhz", 0));
 }
 
+#if TG_TUNE_LAYOUT == 2
+/* The N3 has two receivers (ANT2/ANT3), not four: the shared manifest's "All four" option cannot
+ * apply here. Rewrite the installed settings schema once at boot (the mod.json stays valid for G3)
+ * and fold an existing "All four" choice into "Two combined". */
+static void n3_fix_antennas_schema(void)
+{
+    char path[256], tmp[264];
+    const char *cur = getenv("TG_CURRENT_DIR");
+    if (!cur || !*cur) cur = "/data/tinkerglass/current";
+    snprintf(path, sizeof path, "%s/%s", cur, TG_FILE_SETTINGS);
+    FILE *f = fopen(path, "rb");
+    if (f) {
+        static char in[65536], out[65536];
+        const size_t n = fread(in, 1, sizeof in - 1, f);
+        fclose(f);
+        in[n] = 0;
+        size_t o = 0;
+        int changed = 0;
+        for (const char *line = in; *line && o + 128 < sizeof out;) {
+            const char *nl = strchr(line, '\n');
+            const size_t len = nl ? (size_t)(nl - line) : strlen(line);
+            if (len > 18 && !strncmp(line, "enum\tanalog\tantennas\t", 19)) {
+                const char *rep = "enum\tanalog\tantennas\tTwo combined\tAntennas\tBest one|Two combined\n";
+                const size_t rl = strlen(rep);
+                if (len + 1 != rl || strncmp(line, rep, rl - 1)) changed = 1;
+                memcpy(out + o, rep, rl); o += rl;
+            } else {
+                memcpy(out + o, line, len);
+                o += len;
+                if (nl) out[o++] = '\n';
+            }
+            if (!nl) break;
+            line = nl + 1;
+        }
+        if (changed) {
+            snprintf(tmp, sizeof tmp, "%s.tmp", path);
+            FILE *w = fopen(tmp, "wb");
+            if (w) {
+                const int ok = fwrite(out, 1, o, w) == o;
+                if (fclose(w) == 0 && ok) { chmod(tmp, 0644); rename(tmp, path); }
+                else unlink(tmp);
+            }
+        }
+    }
+    snprintf(path, sizeof path, "%s/analog.conf", TG_PATH_CONFIG);
+    f = fopen(path, "rb");
+    if (f) {
+        static char b[8192];
+        const size_t n = fread(b, 1, sizeof b - 1, f);
+        fclose(f);
+        b[n] = 0;
+        char *m = strstr(b, "antennas=All four");
+        if (m) {
+            static const char rep[] = "antennas=Two combined";
+            const size_t rl = sizeof rep - 1;
+            memmove(m + rl, m + 17, strlen(m + 17) + 1);
+            memcpy(m, rep, rl);
+            snprintf(tmp, sizeof tmp, "%s.tmp", path);
+            FILE *w = fopen(tmp, "wb");
+            if (w) {
+                const int ok = fwrite(b, 1, strlen(b), w) == strlen(b);
+                if (fclose(w) == 0 && ok) { chmod(tmp, 0644); rename(tmp, path); }
+                else unlink(tmp);
+            }
+        }
+    }
+}
+
+#endif
+
+
 /* Analog was on last: the UI starts as analog instead of looking for O4 until the service runs. Rounds
  * left, in case it never does. */
 static int g_coming;
+
+#if TG_TUNE_LAYOUT == 2
+/* N3 fw 01.00.0900: the G3 stock_ui.c offsets are not used, but libew_gls.so exports the same
+ * MxPowerManagementIdleManager methods (verified symbol names and states 0/1/3 on build 29024).
+ * Hold the goggles busy while analog is on (no screensaver/sleep), posted on the UI thread as
+ * Embedded Wizard objects are not thread-safe. Release only a hold we made, and only when DJI has
+ * no other low-byte busy reason; clear stale ownership when analog ends outside BUSY. */
+static const tg_display_api *g_awake_disp;
+static volatile int g_awake_pending, g_awake_want;
+static int g_awake_ready, g_awake_warned;
+static void *(*g_idle_get)(void *, void *);
+static void *g_idle_global, *g_idle_class;
+static int (*g_idle_state)(void *);
+static int (*g_idle_why)(void *);
+static void (*g_idle_busy)(void *), (*g_idle_leave)(void *);
+
+/* tg_sym deliberately does not cache misses: retry until every required method is present. */
+static void awake_try_init(void)
+{
+    if (g_awake_ready) return;
+    if (!g_idle_get) *(void **)&g_idle_get = tg_sym("EwGetAutoObject");
+    if (!g_idle_global) g_idle_global = tg_sym("DuPowerManagementgIdleManager");
+    if (!g_idle_class) g_idle_class = tg_sym("__vmt_DuPowerManagementIdleManager");
+    if (!g_idle_state) *(void **)&g_idle_state = tg_sym("MxPowerManagementIdleManager_OnGetState");
+    if (!g_idle_why) *(void **)&g_idle_why = tg_sym("MxPowerManagementIdleManager_Busy");
+    if (!g_idle_busy) *(void **)&g_idle_busy = tg_sym("MxPowerManagementIdleManager_onBecomeBusy");
+    if (!g_idle_leave) *(void **)&g_idle_leave = tg_sym("MxPowerManagementIdleManager_onLeaveBusy");
+    if (g_idle_get && g_idle_global && g_idle_class && g_idle_state && g_idle_why && g_idle_busy && g_idle_leave) {
+        g_awake_ready = 1;
+        if (g_awake_warned) TG_LOG(H, TG_INFO, "N3 idle manager symbols available again");
+        return;
+    }
+    if (!g_awake_warned) {
+        g_awake_warned = 1;
+        TG_LOG(H, TG_WARN, "N3 idle manager symbols not available yet: keep-awake will retry");
+    }
+}
+
+static void awake_apply(void *arg)
+{
+    (void)arg;
+    static int held, last_state = -1;
+    const int on = __atomic_load_n(&g_awake_want, __ATOMIC_ACQUIRE);
+    awake_try_init();
+    if (g_awake_ready) {
+        void *idle = g_idle_get(g_idle_global, g_idle_class);
+        if (idle) {
+            const int state = g_idle_state(idle);
+            if (state != last_state) {
+                TG_LOG(H, TG_INFO, "N3 idle manager state %d (analog %d)", state, on);
+                last_state = state;
+            }
+            if (on) {
+                if (state == 0 || state == 1) {        /* ACTIVE or SCREENSAVER: confirmed N3 states */
+                    g_idle_busy(idle);
+                    const int after = g_idle_state(idle);
+                    if (after == 3) {
+                        if (state == 1) TG_LOG(H, TG_INFO, "N3 screensaver cleared (state 1 -> 3)");
+                        held = 1;
+                    } else {
+                        TG_LOG(H, TG_WARN, "N3 busy request left idle state %d", after);
+                    }
+                }
+                /* state 3: already busy (keep our held flag if we set it); unknown/AWAY: do not guess */
+            } else if (held) {
+                const int why = g_idle_why(idle);
+                if (state == 3 && !(why & 0xff)) g_idle_leave(idle);
+                held = 0;                               /* stale ownership is cleared either way */
+            }
+        }
+    }
+    __atomic_store_n(&g_awake_pending, 0, __ATOMIC_RELEASE);
+}
+
+static void awake_step(int on)
+{
+    if (!g_awake_disp) g_awake_disp = H->service_get(TG_SERVICE_DISPLAY, 2);
+    if (!g_awake_disp || !g_awake_disp->ui_post) return;
+    __atomic_store_n(&g_awake_want, on, __ATOMIC_RELEASE);
+    if (__atomic_exchange_n(&g_awake_pending, 1, __ATOMIC_ACQ_REL)) return;
+    if (g_awake_disp->ui_post(awake_apply, NULL) < 0) __atomic_store_n(&g_awake_pending, 0, __ATOMIC_RELEASE);
+}
+#endif
 
 static void stock_ui_step(void)
 {
@@ -474,6 +633,9 @@ static void stock_ui_step(void)
     }
     if (g_coming > 0) g_coming--;
     stock_ui_set(on || g_coming > 0, connecting, battery, msg);
+#if TG_TUNE_LAYOUT == 2
+    awake_step(on || g_coming > 0);
+#endif
     record_step(on, have ? status : NULL);
 }
 
@@ -580,11 +742,15 @@ int analog_entry_start(const tg_host *host)
     entry_run_paths(H, g_dir);
     char files[200];
     H->path(TG_PATH_KIND_FILES, NULL, files, sizeof files);
-    snprintf(g_view, sizeof g_view, "%s/bin/analog_view", files);
+    if (TG_PATHS_VIEW_BIN[0] == '/') snprintf(g_view, sizeof g_view, "%s", TG_PATHS_VIEW_BIN);
+    else snprintf(g_view, sizeof g_view, "%s/%s", files, TG_PATHS_VIEW_BIN);
     snprintf(g_hook, sizeof g_hook, "%s/assets/radio_hook.bin", files);
     snprintf(g_flying, sizeof g_flying, "%s/" FILES_FLYING, g_dir);
     unlink(g_flying);
     unlink(g_leave);      /* a marker from a UI that died unclaimed is stale */
+#if TG_TUNE_LAYOUT == 2
+    n3_fix_antennas_schema();
+#endif
     pthread_t th;
     pthread_attr_t a;
     pthread_attr_init(&a);

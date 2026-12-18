@@ -8,6 +8,7 @@
  *   Band      Up/Down: the band letter
  *   Channel   Up/Down: the channel number
  *   ---
+ *   Record    OK: toggles the N3 hardware DVR (writes "record-toggle" to record.cmd; the picture shows REC/elapsed)
  *   Frequency what band and channel give (shown only); "OK TO TUNE" over it while they are not tuned
  *   Signal    the picture's level, its sync and NTSC/PAL, from analog.status (shown only)
  *
@@ -95,7 +96,7 @@ static void band_step(int *b, int *c, int dir)
 
 /* ---- the bar's place and look --------------------------------------------- */
 
-#define TILES 5
+#define TILES 6
 #define TILE_W 210
 #define TILE_H 132
 #define GAP 14
@@ -110,30 +111,36 @@ static void band_step(int *b, int *c, int dir)
 #define BAR_X ((TG_UI_W - BAR_W) / 2)
 #define BAR_Y (TG_UI_H - BAR_H - 36)
 
-#define C_BAR      0xd8101214u
-#define C_BAR_EDGE 0x40ffffffu
-#define C_TILE     0xff1c1f23u
-#define C_TILE_ON  0xff2c3137u
-#define C_FOCUS    0xffffffffu
-#define C_CAPTION  0xff8e969du
-#define C_VALUE    0xffffffffu
-#define C_DIM      0xff5d656cu
-#define C_PENDING  0xffffb020u
-#define C_GOOD     0xff3ec46du
+static uint32_t with_alpha(uint32_t argb, unsigned alpha) { return (argb & 0x00ffffffu) | (alpha << 24); }
 
-enum { T_SEARCH, T_BAND, T_CHANNEL, T_FREQ, T_SIGNAL };
+/* Colors follow the active palette (the console's theme file, synced with tg_ui_load_palette);
+ * the signal states keep their own cue colors. */
+#define COL(role)   tg_ui_color(ui, TG_PAL_##role)
+#define C_BAR       with_alpha(COL(CARD), 0xd8u)   /* translucent like DJI's own bar over the picture */
+#define C_BAR_EDGE  COL(LINE)
+#define C_TILE      COL(TILE)
+#define C_TILE_ON   COL(SELECTION)
+#define C_FOCUS     COL(ACCENT)
+#define C_CAPTION   COL(MUTED)
+#define C_VALUE     COL(TEXT)
+#define C_DIM       COL(OFF)
+#define C_PENDING   0xffffb020u
+#define C_GOOD      0xff3ec46du
+
+enum { T_SEARCH, T_BAND, T_CHANNEL, T_REC, T_FREQ, T_SIGNAL };
 
 typedef struct {
     int band, channel;             /* what Band and Channel show */
     int tuned_band, tuned_channel; /* what the radio is on */
     int link, video, sync, signal_db, has_status;
+    int recording, dvr_sec, dvr_err;
     char standard[8];
     int armed;
 } state_t;
 
 /* ---- files ------------------------------------------------------------------ */
 
-static char g_dir[TGC_PATH_MAX], g_conf[TGC_PATH_MAX], g_status[TGC_PATH_MAX], g_cmd[TGC_PATH_MAX];
+static char g_dir[TGC_PATH_MAX], g_conf[TGC_PATH_MAX], g_status[TGC_PATH_MAX], g_cmd[TGC_PATH_MAX], g_rec[TGC_PATH_MAX];
 
 static const char *kv_find(const char *text, const char *key)
 {
@@ -170,8 +177,11 @@ static void load_status(state_t *s)
 {
     char t[512];
     s->has_status = tgc_read(g_status, t, sizeof t) >= 0 && !strncmp(t, "state=viewing", 13);
-    if (!s->has_status) { s->link = s->video = 0; return; }
+    if (!s->has_status) { s->link = s->video = 0; s->recording = 0; s->dvr_sec = 0; s->dvr_err = 0; return; }
     s->link = kv_int(t, "link", 0);
+    s->recording = kv_int(t, "recording", 0);
+    s->dvr_sec = kv_int(t, "dvr_sec", 0);
+    s->dvr_err = kv_int(t, "dvr_err", 0);
     s->video = kv_int(t, "video", 0);
     s->sync = kv_int(t, "sync", 0);
     s->signal_db = kv_int(t, "signal_db", -120);
@@ -239,6 +249,12 @@ static int tune(const state_t *s)
     return 0;
 }
 
+/* The N3 hardware DVR toggle; the view consumes record.cmd on its status poll */
+static int record_toggle(void)
+{
+    return cmd_append(g_rec, "record-toggle") == 0 ? 0 : -1;
+}
+
 /* A new search, then the channel list waits it out and shows it (as the Select Aircraft entry does) */
 static int search(void)
 {
@@ -268,9 +284,10 @@ static void triangle(tg_ui *ui, int cx, int y, int size, int dir, uint32_t argb)
 
 static void bars(tg_ui *ui, int x, int y, int level, uint32_t on)
 {
+    const int r = tg_ui_corner(ui, 2);
     for (int i = 0; i < 5; i++) {
         int h = 8 + i * 6;
-        tg_ui_rect(ui, x + i * 9, y - h, 6, h, 2, i < level ? on : C_DIM);
+        tg_ui_rect(ui, x + i * 9, y - h, 6, h, r, i < level ? on : C_DIM);
     }
 }
 
@@ -279,9 +296,9 @@ static int tile_x(int i) { return BAR_X + PAD + i * (TILE_W + GAP) + (i >= T_FRE
 static void tile(tg_ui *ui, int i, int focused, const char *caption, const char *value, const char *unit,
                  uint32_t value_color, int arrows, int shift, uint32_t fill)
 {
-    const int x = tile_x(i), y = BAR_Y + PAD;
-    tg_ui_rect(ui, x, y, TILE_W, TILE_H, 18, fill ? fill : focused ? C_TILE_ON : C_TILE);
-    if (focused) tg_ui_outline(ui, x, y, TILE_W, TILE_H, 18, 3, C_FOCUS);
+    const int x = tile_x(i), y = BAR_Y + PAD, r = tg_ui_corner(ui, 18);
+    tg_ui_rect(ui, x, y, TILE_W, TILE_H, r, fill ? fill : focused ? C_TILE_ON : C_TILE);
+    if (focused) tg_ui_outline(ui, x, y, TILE_W, TILE_H, r, 3, C_FOCUS);
     const int cw = tg_ui_text_width(ui, TG_FONT_SMALL, caption);
     tg_ui_text(ui, TG_FONT_SMALL, x + (TILE_W - cw) / 2, y + 14, caption, C_CAPTION);
     const int vw = tg_ui_text_width(ui, TG_FONT_TITLE, value);
@@ -301,12 +318,13 @@ static void draw(tg_ui *ui, const state_t *s, int focus, const char *search_note
 {
     uint32_t *px = tg_ui_pixels(ui);
     for (int y = BAR_Y; y < BAR_Y + BAR_H; y++) memset(px + (size_t)y * TG_UI_W + BAR_X, 0, BAR_W * 4);
-    tg_ui_rect(ui, BAR_X, BAR_Y, BAR_W, BAR_H, 28, C_BAR);
-    tg_ui_outline(ui, BAR_X, BAR_Y, BAR_W, BAR_H, 28, 1, C_BAR_EDGE);
+    const int r = tg_ui_corner(ui, 28);
+    tg_ui_rect(ui, BAR_X, BAR_Y, BAR_W, BAR_H, r, C_BAR);
+    tg_ui_outline(ui, BAR_X, BAR_Y, BAR_W, BAR_H, r, 1, C_BAR_EDGE);
     const int sep = tile_x(T_FREQ) - SEP / 2 - GAP / 2;
-    tg_ui_rect(ui, sep - 1, BAR_Y + PAD + 18, 2, TILE_H - 36, 1, C_BAR_EDGE);
+    tg_ui_rect(ui, sep - 1, BAR_Y + PAD + 18, 2, TILE_H - 36, tg_ui_corner(ui, 1), C_BAR_EDGE);
 
-    const int pending = s->band != s->tuned_band || s->channel != s->tuned_channel;
+    const int pending = focus != T_REC && (s->band != s->tuned_band || s->channel != s->tuned_channel);
     char band[4], ch[4], fr[8];
     snprintf(band, sizeof band, "%c", LETTER[s->band]);
     snprintf(ch, sizeof ch, "%d", s->channel + 1);
@@ -315,6 +333,17 @@ static void draw(tg_ui *ui, const state_t *s, int focus, const char *search_note
          search_note ? C_PENDING : C_VALUE, 0, 0, 0);
     tile(ui, T_BAND, focus == T_BAND, "BAND", band, NULL, pending ? C_PENDING : C_VALUE, focus == T_BAND, 0, 0);
     tile(ui, T_CHANNEL, focus == T_CHANNEL, "CHANNEL", ch, NULL, pending ? C_PENDING : C_VALUE, focus == T_CHANNEL, 0, 0);
+    {
+        char rv[12], rc[32];
+        if (s->recording) {
+            snprintf(rv, sizeof rv, "%u:%02u", (unsigned)s->dvr_sec / 60u, (unsigned)s->dvr_sec % 60u);
+            snprintf(rc, sizeof rc, "%s", "RECORDING");
+        } else {
+            snprintf(rv, sizeof rv, "%s", s->dvr_err ? "ERR" : "OFF");
+            snprintf(rc, sizeof rc, "%s", s->dvr_err ? "DVR ERROR" : "RECORD");
+        }
+        tile(ui, T_REC, focus == T_REC, rc, rv, NULL, s->recording ? 0xffff4040u : C_VALUE, 0, 0, 0);
+    }
     /* what OK would tune, or what the last OK did */
     if (apply_note) tile(ui, T_FREQ, 0, "FREQUENCY", apply_note, NULL, C_PENDING, 0, 0, 0);
     else tile(ui, T_FREQ, 0, pending ? "OK TO TUNE" : "FREQUENCY", fr, "MHz", pending ? C_PENDING : C_VALUE, 0, 0, 0);
@@ -338,9 +367,11 @@ int main(void)
     tgc_join(g_conf, sizeof g_conf, g_dir, "analog.conf");
     tgc_join(g_status, sizeof g_status, g_dir, "analog.status");
     tgc_join(g_cmd, sizeof g_cmd, g_dir, "analog.cmd");
+    tgc_join(g_rec, sizeof g_rec, g_dir, "record.cmd");
 
     tg_ui *ui = tg_ui_open_popup_at("analog", BAR_X, BAR_Y, BAR_W, BAR_H);
     if (!ui) return 1;
+    tg_ui_load_palette(ui);
     tg_ui_key_sounds(ui);
     tg_ui_key_sound(ui, TG_UI_UP);      /* the push that opened the bar */
     state_t s = { 0 };
@@ -366,7 +397,7 @@ int main(void)
         int close_after = 0;
         switch (k) {
         case TG_UI_LEFT: if (focus > T_SEARCH) focus--; break;
-        case TG_UI_RIGHT: if (focus < T_CHANNEL) focus++; break;
+        case TG_UI_RIGHT: if (focus < T_REC) focus++; break;
         case TG_UI_UP:
         case TG_UI_DOWN: {
             const int dir = k == TG_UI_UP ? 1 : -1;
@@ -381,6 +412,9 @@ int main(void)
                 const int r = search();
                 if (r == 0) close_after = 1;
                 else { search_note = r == -2 ? "Armed" : "Failed"; search_armed = 0; }
+            } else if (focus == T_REC) {
+                if (record_toggle() == 0) apply_note = s.recording ? "Stopping" : "Starting";
+                else apply_note = "Failed";
             } else if (s.band != s.tuned_band || s.channel != s.tuned_channel) {
                 const int r = tune(&s);
                 if (r == 0) { s.tuned_band = s.band; s.tuned_channel = s.channel; }
@@ -391,6 +425,7 @@ int main(void)
         if (close_after) break;
         if (now - last_key > IDLE_MS) break;
         load_status(&s);
+        tg_ui_load_palette(ui);
         draw(ui, &s, focus, search_note, apply_note);
     }
     tg_ui_close(ui);

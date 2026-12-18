@@ -1,6 +1,6 @@
 {
   "schema": 3,
-  "sdk": "^1.0.0",
+  "sdk": "^1.5.0",
   "id": "analog",
   "name": "Analog FPV",
   "version": "0.6.0",
@@ -30,7 +30,8 @@
     "issues": "https://github.com/tinkerglass-org/tinkerglass-mod-analog/issues"
   },
   "platforms": {
-    "zv902": "1.0.1600"
+    "zv902": "1.0.1600",
+    "zv300": "1.0.900"
   },
   "default": false,
   "maturity": "stable",
@@ -109,7 +110,19 @@
       "cp_hook.bin": {
         "src": "hook/cp_hook.c",
         "ld": "hook/cp_hook.ld",
-        "max": 6912
+        "max": 6912,
+        "cflags": [
+          "-Oz",
+          "-nostdlib",
+          "-fno-stack-protector",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-fno-asynchronous-unwind-tables",
+          "-fno-unwind-tables"
+        ],
+        "ldflags": [
+          "--gc-sections"
+        ]
       }
     }
   },
@@ -198,6 +211,13 @@
       ],
       "live": true,
       "help": "White and black dots of a weak signal. Single samples: a sample of frequency far from both neighbours is replaced. Phase impulses: a sample of phase thrown off and back goes midway; on recordings of a weak link about 2.5 dB better. Applies at once."
+    },
+    "fm8_dropouts": {
+      "type": "bool",
+      "label": "N3 dropout filter",
+      "default": false,
+      "live": true,
+      "help": "Experimental. Conceals periodic black dashes in N3 FM8 video using nearby lines. Requires Sync flywheel. May soften moving detail."
     },
     "channel_filter": {
       "type": "bool",

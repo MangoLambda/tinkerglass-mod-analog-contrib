@@ -459,77 +459,6 @@ static void no_signal(const char *status, char *out, size_t n)
              ch ? (int)strcspn(ch, "\n") : 0, ch ? ch : "", kv_int(status, "freq_mhz", 0));
 }
 
-#if TG_TUNE_LAYOUT == 2
-/* The N3 has two receivers (ANT2/ANT3), not four: the shared manifest's "All four" option cannot
- * apply here. Rewrite the installed settings schema once at boot (the mod.json stays valid for G3)
- * and fold an existing "All four" choice into "Two combined". */
-static void n3_fix_antennas_schema(void)
-{
-    char path[256], tmp[264];
-    const char *cur = getenv("TG_CURRENT_DIR");
-    if (!cur || !*cur) cur = "/data/tinkerglass/current";
-    snprintf(path, sizeof path, "%s/%s", cur, TG_FILE_SETTINGS);
-    FILE *f = fopen(path, "rb");
-    if (f) {
-        static char in[65536], out[65536];
-        const size_t n = fread(in, 1, sizeof in - 1, f);
-        fclose(f);
-        in[n] = 0;
-        size_t o = 0;
-        int changed = 0;
-        for (const char *line = in; *line && o + 128 < sizeof out;) {
-            const char *nl = strchr(line, '\n');
-            const size_t len = nl ? (size_t)(nl - line) : strlen(line);
-            if (len > 18 && !strncmp(line, "enum\tanalog\tantennas\t", 19)) {
-                const char *rep = "enum\tanalog\tantennas\tTwo combined\tAntennas\tBest one|Two combined\n";
-                const size_t rl = strlen(rep);
-                if (len + 1 != rl || strncmp(line, rep, rl - 1)) changed = 1;
-                memcpy(out + o, rep, rl); o += rl;
-            } else {
-                memcpy(out + o, line, len);
-                o += len;
-                if (nl) out[o++] = '\n';
-            }
-            if (!nl) break;
-            line = nl + 1;
-        }
-        if (changed) {
-            snprintf(tmp, sizeof tmp, "%s.tmp", path);
-            FILE *w = fopen(tmp, "wb");
-            if (w) {
-                const int ok = fwrite(out, 1, o, w) == o;
-                if (fclose(w) == 0 && ok) { chmod(tmp, 0644); rename(tmp, path); }
-                else unlink(tmp);
-            }
-        }
-    }
-    snprintf(path, sizeof path, "%s/analog.conf", TG_PATH_CONFIG);
-    f = fopen(path, "rb");
-    if (f) {
-        static char b[8192];
-        const size_t n = fread(b, 1, sizeof b - 1, f);
-        fclose(f);
-        b[n] = 0;
-        char *m = strstr(b, "antennas=All four");
-        if (m) {
-            static const char rep[] = "antennas=Two combined";
-            const size_t rl = sizeof rep - 1;
-            memmove(m + rl, m + 17, strlen(m + 17) + 1);
-            memcpy(m, rep, rl);
-            snprintf(tmp, sizeof tmp, "%s.tmp", path);
-            FILE *w = fopen(tmp, "wb");
-            if (w) {
-                const int ok = fwrite(b, 1, strlen(b), w) == strlen(b);
-                if (fclose(w) == 0 && ok) { chmod(tmp, 0644); rename(tmp, path); }
-                else unlink(tmp);
-            }
-        }
-    }
-}
-
-#endif
-
-
 /* Analog was on last: the UI starts as analog instead of looking for O4 until the service runs. Rounds
  * left, in case it never does. */
 static int g_coming;
@@ -659,9 +588,6 @@ int analog_entry_start(const tg_host *host)
     snprintf(g_flying, sizeof g_flying, "%s/" FILES_FLYING, g_dir);
     unlink(g_flying);
     unlink(g_leave);      /* a marker from a UI that died unclaimed is stale */
-#if TG_TUNE_LAYOUT == 2
-    n3_fix_antennas_schema();
-#endif
     pthread_t th;
     pthread_attr_t a;
     pthread_attr_init(&a);

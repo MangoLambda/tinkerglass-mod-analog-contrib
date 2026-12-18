@@ -293,6 +293,15 @@ COLD static void n3_ch0_frame(uint32_t peak, int locked);
 #if TUNE_LAYOUT == 2
 COLD static void cal_dc_words(int enable);
 static path_align_t g_path_align;
+/* L1C2's search closes the receiver every now and then: held while a picture is received. Held while tuning, the radio
+ * stays on its channel: 2 of 4 tunes after a picture and up to 5 in a row after a fresh load ran into the 800 ms,
+ * with the stock search all were there within 94 ms (2026-12-18). */
+static void n3_hold(uint32_t on)
+{
+    const uint32_t from = on ? TG_TUNE_HOLD_STOCK : TG_TUNE_HOLD_OURS, to = on ? TG_TUNE_HOLD_OURS : TG_TUNE_HOLD_STOCK;
+    if (REG32(TG_TUNE_HOLD_AT) == from) REG32(TG_TUNE_HOLD_AT) = to;
+    __asm__ volatile("dsb sy\n\t" ::: "memory");
+}
 #endif
 
 COLD static uint32_t set_bw_code(uint32_t bw)
@@ -327,6 +336,7 @@ COLD static void restore_digital_stock(void)
 #endif
     search_release();
 #if TUNE_LAYOUT == 2
+    n3_hold(0u);
     cal_dc_words(0);        /* stock RXDFE DC words before handing back to DJI O4 */
     path_align_restore(&g_path_align);  /* and its own antenna delays */
     const uint32_t cur = REG32(TUNE_SCAN_BW);
@@ -350,9 +360,7 @@ COLD static uint32_t tune_5g_sync(uint32_t nf, uint32_t *out_ms)
 #if TUNE_LAYOUT == 2
     pk_cal_align();         /* align 5.8 GHz path modes to 2 and switch to slow-only DC (analog-n3) */
     cal_dc_words(1);
-    /* N3 L1C2 search-hold (analog-n3 s2_rf_switch.sh): "beq 0x73029e34" -> "b 0x73029e54" always takes the
-     * keep-open path; without it the search machine closes the RX window periodically (DMA stalls). */
-    if (REG32(0x73029db0u) == 0x7320d040u) REG32(0x73029db0u) = 0x7320e050u;
+    n3_hold(0u);            /* the search is what carries out a tune */
     __asm__ volatile("dsb sy\n\t" ::: "memory");
     const uint32_t nf0 = n3_slot0_nf(REG32(TUNE_SCAN_BW), nf, tune_cur_nf());
     const uint32_t wait_ms = n3_tune_wait_ms(nf0 != nf);
@@ -383,6 +391,9 @@ COLD static uint32_t tune_5g_sync(uint32_t nf, uint32_t *out_ms)
         REG32(TUNE_SLOT_A) = (REG32(TUNE_SLOT_A) & 0x0000ffffu) | (nf << 16);
         __asm__ volatile("dsb sy\n\t" ::: "memory");
     }
+#endif
+#if TUNE_LAYOUT == 2
+    if (cur == nf) n3_hold(1u);
 #endif
     if (cur == nf && ms > 0u) {
         VTASK_DELAY(35); /* RFIC PLL/AGC stays muted ~15-30 ms after CUR_NF updates */

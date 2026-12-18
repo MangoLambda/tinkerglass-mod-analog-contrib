@@ -41,9 +41,3 @@ combined work uses section 13. No additional linking permission is claimed.
 
 hook/n3_path_align.h and test/n3_path_align_test.c are n3_path_align.h and
 test_n3_path_align.c from the same revision (GPL-3.0-or-later), changed.
-
-The optional hook/n3_chord_dcf.h and the synthetic input and regression
-tests in test/n3_dcf_fixture.h and test/n3_chord_dcf_test.c adapt
-s2_dcf.h and test_s2_dcf.c from the same revision (GPL-3.0-or-later).
-The chord equation and 64-bit helpers originate in djAI 73dd169.
-The MIT notice above (Copyright (c) 2026 LAP87) also applies to them.

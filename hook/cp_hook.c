@@ -82,7 +82,7 @@ static __attribute__((noinline, minsize)) void cp_init_mpu_dwt(void)
 }
 
 #if TG_CP_LAYOUT == 2
-/* The offset tracker needs more stack than an idle task is sure to have: the rest of the .bss page, up to the control page */
+/* A stack of its own, the idle task's may be small: the rest of the .bss page, up to the control page */
 __attribute__((noreturn, used, minsize)) void cp_hook_main(void);
 __attribute__((section(".text.entry"), naked, noreturn, used))
 void cp_hook_idle(void)

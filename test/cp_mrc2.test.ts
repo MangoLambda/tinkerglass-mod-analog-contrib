@@ -9,7 +9,7 @@ import { linuxC } from "../../../host/testing.ts";
 const bin = tmpDir("tg-cp-mrc2-");
 const { test } = linuxC;
 
-test("cp_mrc2: 3 dB from two antennas, nothing lost to a dead one, the offset's steps, a weak or a loud signal", () => {
+test("cp_mrc2: 3 dB from two antennas, nothing lost to a dead one, a small offset, a weak or a loud signal", () => {
   const exe = join(bin, "cp_mrc2_test");
   execFileSync("cc", ["-O2", "-Wall", "-Wextra", "-Werror", "-std=gnu11", "-o", exe, join(import.meta.dirname, "cp_mrc2_test.c"), "-lm"], { stdio: "inherit" });
   const r = spawnSync(exe, { encoding: "utf8" });

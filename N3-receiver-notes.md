@@ -1,35 +1,6 @@
 # N3 receiver evaluation
 
-Host comparison against OpenN3Display v0.4.2 (38f6c0d) for the N3 port
-at 3923a13. The sources and tests for both candidates under
-`device/analog-sdr/sdr/` carry GPL-3.0-or-later headers.
-
-## DC tracking
-
-The tracker runs on the radio's second core, in front of the combining
-(`hook/cp_mrc2.h`), and defaults to the existing pulse-aware one. For a comparison
-build, set `-DN3_CHORD_DCF=1` in the radio image's `cflags`. This selects the
-OpenN3Display 5/8-sample chord fit for both antennas. It weights low-radius
-sync samples separately and uses fixed segments without the default tracker's
-pulse cuts. The CP interface and its image are unchanged.
-
-`test/n3_dc_test.c` replays synthetic input through the same frame
-segmentation and reset code as the viewer's receiver. Each run starts with
-zero DC, uses 7680-sample frames with 504-sample segments and skips the first
-1024 samples when scoring. The table gives the 95th percentile of centre
-error divided by the local radius. Lower is better.
-
-| Fixture | Noise | Step | Default | Chord fit |
-| --- | ---: | ---: | ---: | ---: |
-| PICTURE | 0.02 | 0.5 | 0.2214 | 0.0830 |
-| VSYNC | 0.005 | 0.3 | 1.7157 | 0.1480 |
-| PICTURE | 0.35 | 0.1 | 0.7634 | 0.2889 |
-
-The same first-lane errors were observed with one antenna and with two
-antennas at strides of two and four words. The synthetic signal does not
-establish picture quality or timing on hardware. Before changing the default,
-compare recorded streams with blanking pulses and measure cycle and stack
-headroom on the M7 for both ring layouts.
+What was measured for the Goggles N3 (01.00.0900) and why the port does what it does.
 
 ## The radio's own DC correction
 
@@ -48,6 +19,20 @@ from 500 to 1120 steps to below 5, the steps to 0.01 to 0.02 of the radius.
 With the slow one off too there is no gap either, but a steady offset of up
 to 1210 that takes away from the range.
 
+What the slow correction leaves is a few percent of the signal, as on the
+Goggles 3 (median 2.2 to 3.0 steps in noise of 26 to 29 at the highest gain),
+and the goggles take it out there too (`view/offset.c`). The radio follows no
+offset any more. Error of the phase steps in 1/256 turn, from 43 ms of real
+signal with real noise of the receiver added, through the radio's code:
+
+| Carrier to noise, each antenna | None, as now | The tracker before | OpenN3Display's | No offset at all |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 dB | 16.41 | 17.76 | 16.50 | 16.34 |
+| 8 dB | 9.37 | 9.75 | 9.39 | 9.34 |
+| 14 dB | 4.58 | 4.71 | 4.56 | 4.55 |
+| 26 dB | 1.32 | 1.29 | 1.26 | 1.26 |
+| no noise added | 0.69 | 0.58 | 0.57 | 0.57 |
+
 ## Path alignment
 
 The radio writes every sample twice (the 16-byte DUAL format) when its two
@@ -62,8 +47,8 @@ it after a failed tune or an interrupted stream.
 
 The radio sends both goggles the same thing: its antennas combined into 8-bit
 I/Q. The channel filter, the phase and everything after it run on the
-goggles. Only the combining differs: the N3 has two antennas of 16 bits and
-an offset that steps twice a millisecond, the Goggles 3 four of 8 bits.
+goggles. Only the combining differs: the N3 has two antennas of 16 bits, the
+Goggles 3 four of 8 bits.
 
 Measured on the N3 without a transmitter (2026-12-18, 10 MHz, 60 s): no sample
 lost, 30.3 of 40.6 core cycles a sample on the second core, 33.6 on the first

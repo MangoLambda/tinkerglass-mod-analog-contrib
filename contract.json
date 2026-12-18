@@ -1,7 +1,7 @@
 {
   "$comment": "The analog mod's own values; docs/mods.md \"A mod's own contract\".",
   "radio": {
-    "$comment": "The radio's receive hook and the boot loader tables view/load.c writes before it starts (view/load.c, hook/hook.c). Addresses are the boot loader's view of the radio's memory. Every band entry is checked against its stock word before writing; a stock word of 0 means not verified on that platform and is not checked (zv300: only 0x71047e3c = 0x0a8009eb was checked live by analog-n3). Symbols are the application firmware's Thumb-2 functions (bit 0 set); 0x6110bcc9/ca..d1 are the boot loader's jump table by partition (mb address 0x06 = start the firmware). zv902 = Goggles 3 fw 01.00.1600; zv300 = Goggles N3 fw 01.00.0900 (values from analog-n3).",
+    "$comment": "The radio's receive hook and the boot loader tables view/load.c writes before it starts (view/load.c, hook/hook.c). Addresses are the boot loader's view of the radio's memory. Every band entry is checked against its stock word before writing; a stock word of 0 means not known on that platform: it is logged, not checked. zv300's were read from a freshly loaded radio on 2026-12-18 (01.00.0900). Symbols are the application firmware's Thumb-2 functions (bit 0 set); 0x6110bcc9/ca..d1 are the boot loader's jump table by partition (mb address 0x06 = start the firmware). zv902 = Goggles 3 fw 01.00.1600; zv300 = Goggles N3 fw 01.00.0900 (values from analog-n3).",
     "hook_at": 331776,
     "hook_max": 24576,
     "hook_min": 1024,
@@ -16,7 +16,7 @@
     },
     "band_stock": {
       "zv902": [166332652, 176163307, 5725500, 179505793, 149686408, 176228843, 9830655, 36110386],
-      "zv300": [0, 176163307, 0, 0, 0, 0, 0, 0]
+      "zv300": [166332652, 176163307, 5725500, 179505793, 149686408, 176228843, 16711780, 3276950]
     },
     "band_ours": {
       "zv902": [0, 182388972, 5470500, 0, 2184, 2284, 32768000, 36110336],

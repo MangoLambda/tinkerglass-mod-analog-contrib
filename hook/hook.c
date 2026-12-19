@@ -294,8 +294,8 @@ COLD static uint32_t set_bw_code(uint32_t bw)
 {
     search_release();
 #if TUNE_LAYOUT == 2
-    /* Goggles N3: the bandwidth is the high 16 bits of the scan word (analog-n3; the tune runs at 15.36 MSPS
-     * for 4 and 5 alike) */
+    /* Goggles N3: the bandwidth is the high 16 bits of the scan word (analog-n3), for slot 1 only:
+     * slot 0 stays at 10 MHz (n3_bandwidth) */
     const uint32_t cur = REG32(TUNE_SCAN_BW);
     REG32(TUNE_SCAN_BW) = (cur & 0x0000ffffu) | (bw << 16);
     __asm__ volatile("dsb sy\n\t" ::: "memory");
@@ -1268,6 +1268,26 @@ COLD static uint32_t pk_ring_len(uint32_t flags)
     return (ms >= 1u && ms <= PK_RING_MS) ? ms * PK_SUBFRAME : PK_RING_MAX;
 }
 
+#if TUNE_LAYOUT == 2
+/* Only slot 1 gets a bandwidth, and the search may be held on slot 0, so 20 MHz takes a tune. The byte changes while the
+ * search is on slot 0: OpenN3Display saw the L1 core stop in one of 3 to 5 changes under an open slot. Back to 10 MHz as
+ * after every load, under the hold. */
+COLD static void n3_bandwidth(uint32_t bw)
+{
+    const uint32_t nf = tune_cur_nf();
+    if (bw == 5u && n3_slot_bw(REG32(TUNE_SCAN_BW), 1u) != 5u && is_valid_nf(nf)) {
+        n3_hold(0u);
+        for (uint32_t ms = 0; ms < 600u && ((REG32(TG_TUNE_SLOT_NOW_AT) >> 8) & 0xffu) != 0u; ms++) {
+            if (ms % 40u == 0u) REG32(TG_TUNE_SLOT_MS_AT) = 0u;
+            VTASK_DELAY(1);
+        }
+        VTASK_DELAY(35);
+        (void)set_bw_code(bw);
+        (void)tune_5g_sync(nf, NULL);
+    } else (void)set_bw_code(bw);
+}
+#endif
+
 /* A fresh start: the ring stopped, then the bw code if one was asked for, then armed.
  * Only 4 (10 MHz) and 5 (20 MHz) are the radio's modes: bw=3 halted L1C on 2026-12-07 (the
  * first version changed bw at every chunk of a running stream), and the others are unknown. */
@@ -1284,7 +1304,7 @@ COLD static void pk_start(uint32_t base, uint32_t ant_mask, uint32_t flags)
         g_win.on = g_win.still = 0u;
         for (uint32_t i = 0; i < (bw == 5u ? 60u : 20u); i++) { VTASK_DELAY(1); win_watch(); }
 #else
-        (void)set_bw_code(bw);
+        n3_bandwidth(bw);
 #endif
     }
     if (flags & IQP_F_HOLD) search_hold(600u);

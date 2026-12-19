@@ -14,12 +14,8 @@
                                            and their overhead left the radio's core 22 % short at 20 MHz */
 #define RADIO_FRAME     8192u           /* header + samples, 0.53 ms; with half of it the goggles' cores are too busy to be on time */
 #define RADIO_FLAGS     (IQP_F_CACHED | IQP_F_HOLD | IQP_F_BW(4))
-#if TG_CP_LAYOUT == 2            /* the Goggles N3: one rate so far */
-#define RADIO_FLAGS_20  RADIO_FLAGS
-#else
 /* 20 MHz: the ring has twice the words, every fourth is a sample's (iq_pack.h, hook.c) */
 #define RADIO_FLAGS_20  (IQP_F_CACHED | IQP_F_HOLD | IQP_F_BW(5) | IQP_F_STRIDE(4))
-#endif
 
 typedef struct {
     uint64_t t_us;                      /* when it had arrived */

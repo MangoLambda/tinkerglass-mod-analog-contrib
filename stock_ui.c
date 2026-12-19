@@ -501,6 +501,10 @@ static void apply(void *arg)
         show_rec(indicators, rec);
         const int said = strcmp(g_message, g_message_next) != 0;
         if (said) memcpy(g_message, g_message_next, sizeof g_message);
+        static int again;          /* rounds until the box is laid out once more */
+#if TG_TUNE_LAYOUT == 2            /* the N3's box is too low for its text the first time */
+        if (said && g_message[0]) again = 3;
+#endif
         const int line = on != was || g_connecting != g_connecting_next;
         g_connecting = g_connecting_next;
         if (line || said) {        /* those that are shown now came in before: let them look again */
@@ -509,7 +513,7 @@ static void apply(void *arg)
             if (t) U.toast_event(t, t);
             if (on != was) TG_LOG(H, TG_INFO, "the stock UI's O4 parts are %s", on ? "hidden" : "back");
             was = on;
-        }
+        } else if (again && !--again) toast_again(root);
         if (!on && !g_batt.s.suppressed) __atomic_store_n(&g_settled, 1, __ATOMIC_RELAXED);
     }
     __atomic_store_n(&g_pending, 0, __ATOMIC_RELEASE);

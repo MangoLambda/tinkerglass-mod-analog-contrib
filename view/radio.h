@@ -13,7 +13,7 @@
 #define RADIO_FRAME_MAX 32768u          /* four antennas (IQP_FMT_IQ8X4): 3966 samples (31 KiB: a frame of the radio pool's whole 32 KiB lost 78 %); half that took 7500 frames a second,
                                            and their overhead left the radio's core 22 % short at 20 MHz */
 #define RADIO_FRAME     8192u           /* header + samples, 0.53 ms; with half of it the goggles' cores are too busy to be on time */
-#if TG_CP_LAYOUT == 2            /* the Goggles N3: both antennas, combined by the radio, at its one rate */
+#if TG_CP_LAYOUT == 2            /* the Goggles N3: all four antennas, combined by the radio, at its one rate */
 #define RADIO_FLAGS     (IQP_F_HOLD | IQP_F_BW(4) | IQP_F_FOUR | IQP_F_CP_OFFLOAD)
 #define RADIO_FLAGS_20  RADIO_FLAGS
 #else
@@ -46,7 +46,7 @@ int  radio_hooked(void);                /* only looks */
 int  radio_park(int wait_ms, const volatile int *stop);     /* just after its start: its search away from O4's channels */
 int  radio_ready(void);                 /* the hook, and the firmware's tables are filled in */
 int  radio_tune(int mhz);               /* only while not streaming */
-#define RADIO_ALL       TG_ANTS_MASK    /* the platform's receivers (0x0f G3, 0x0c N3); with meter support the hook sends the best one / pair */
+#define RADIO_ALL       TG_ANTS_MASK    /* the platform's receivers; with meter support the hook sends the best one / pair */
 int  radio_start(int antennas, uint32_t flags);     /* RADIO_ALL, or 1, 2, 4 or 8 for one of them */
 /* Receive gain in dB on the radio's own scale. While streaming a change costs no samples (a few lines); at 20 MHz about
  * one in 500-1000 stalls the radio, which then restarts (radio.c) */

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * cp_hook.c — Volatile Sparrow2 CP (624 MHz Cortex-M7) offload hook: the antennas combined into 8-bit I/Q, the
- * Goggles 3's four (cp_mrc4.h) or the Goggles N3's two (cp_mrc2.h).
+ * cp_hook.c — Volatile Sparrow2 CP (624 MHz Cortex-M7) offload hook: the four antennas combined into 8-bit I/Q (cp_mrc4.h).
  *
  * Loaded into free CP ITCM (0x0006e500, 6,912 B) by view/load.c via a 1-word branch patch in CP
  * FreeRTOS Idle (0x00004118). 100% volatile RAM; leaving analog reloads stock firmware.
@@ -10,11 +9,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "cp_offload.h"
-#if TG_CP_LAYOUT == 2
-#include "cp_mrc2.h"
-#else
 #include "cp_mrc4.h"
-#endif
 #include "../view/fastgain.h"
 
 #define REG32(addr) (*(volatile uint32_t *)(uintptr_t)(addr))
@@ -29,13 +24,8 @@
 #define DWT_CYCCNT    0xe0001004u
 #define DWT_LAR       0xe0001fb0u
 
-#if TG_CP_LAYOUT == 2
-static cp_mrc2_t g_mrc __attribute__((aligned(32)));
-#define mrc_reset cp_mrc2_reset
-#else
 static cp_mrc4_t g_mrc __attribute__((aligned(32)));
 #define mrc_reset cp_mrc4_reset
-#endif
 
 /* Clean+invalidate entire 8 KiB L1D (64 sets x 4 ways = 256 ops vs 4088 line invalidates) */
 static __attribute__((noinline, minsize)) void cp_dcache_flush_all(void)
@@ -90,7 +80,7 @@ void cp_hook_idle(void)
     __asm__ volatile("movw r0, #0xf000\n\tmovt r0, #0x611f\n\tmov sp, r0\n\tb.w cp_hook_main\n\t");
 }
 _Static_assert(CP_CTRL_ADDR == 0x611ff000u, "the stack's top");
-_Static_assert(sizeof(cp_mrc2_t) < 2048u, "leaves the stack 2 KiB of the page");
+_Static_assert(sizeof(cp_mrc4_t) < 2048u, "leaves the stack 2 KiB of the page");
 void cp_hook_main(void)
 #else
 __attribute__((section(".text.entry"), noreturn, used))
@@ -130,21 +120,6 @@ void cp_hook_idle(void)
                     const uint32_t *src = (const uint32_t *)(uintptr_t)c->src_addr;
                     uint8_t *dst        = (uint8_t *)(uintptr_t)c->dst_addr;
                     const uint32_t ns   = c->n_samps;
-#if TG_CP_LAYOUT == 2
-                    if (src && dst && ns > 0u) {
-                        cp_mpu_r10_set(1);
-                        const uint32_t pk = cp_mrc2_run(&g_mrc, src, ns, FG_TOP, dst);
-                        cp_mpu_r10_set(0);
-                        cp_dcache_flush_all();
-                        c->out_peak   = pk;
-                        c->out_full   = g_mrc.full;
-                        c->out_looked = g_mrc.looked;
-                        for (int a = 0; a < 2; a++) {
-                            const int64_t p = g_mrc.p[a] >> 8;              /* as of the Goggles 3's 8-bit samples */
-                            c->ant_p[2 + a] = p > 0xffffff ? 0xffffffu : (uint32_t)p;
-                        }
-                    }
-#else
                     const uint32_t flg  = c->flags;
                     const uint32_t stride = (flg & CP_FLG_STRIDE4) ? 4u : 2u;
                     if (src && dst && ns > 0u) {
@@ -161,7 +136,6 @@ void cp_hook_idle(void)
                         c->out_looked = looked;
                         for (int a = 0; a < 4; a++) c->ant_p[a] = (uint32_t)g_mrc.p[a];
                     }
-#endif
                 }
                 c->last_cycles = REG32(DWT_CYCCNT) - t0;
                 c->cp_heartbeat++;

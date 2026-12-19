@@ -84,7 +84,7 @@
     "mpu_rasr": { "zv902": 319522601, "zv300": 319521577 }
   },
   "cp": {
-    "$comment": "Where the combining hook of the radio's second core goes, per platform (hook/cp_offload.h, hook/cp_hook.c, view/load.c). layout 1 = zv902 Goggles 3: four antennas of 8 bits (hook/cp_mrc4.h), one-word idle patch. layout 2 = zv300 Goggles N3: two antennas of 16 bits (hook/cp_mrc2.h), the idle loop is 2-byte aligned, so its patch takes two words (addresses from OpenN3Display). Both send the same 8-bit I/Q. Unknown or unused values are 0.",
+    "$comment": "Where the combining hook of the radio's second core goes, per platform (hook/cp_offload.h, hook/cp_hook.c, view/load.c). layout 1 = zv902 Goggles 3: four antennas of 8 bits (hook/cp_mrc4.h), one-word idle patch. layout 2 = zv300 Goggles N3: the same, but the idle loop is 2-byte aligned, so its patch takes two words (addresses from OpenN3Display). Unknown or unused values are 0.",
     "layout": { "zv902": 1, "zv300": 2 },
     "hook_load_global": { "zv902": 1879500032, "zv300": 1879500032 },
     "hook_max": { "zv902": 6912, "zv300": 6912 },
@@ -99,8 +99,9 @@
     "idle2_ours": { "zv902": 0, "zv300": 48283 }
   },
   "gain": {
-    "$comment": "Receiver gain. The AP hook writes the radio chips over their SPI buses (RF_BUS(i) = rf_bus + rf_bus_stride*(i>>1): page register, then gain register reg_even/reg_odd with rf_bus_go, poll the done bit, rf_bus_ack), the same on both goggles: four antennas on two chips on zv902, two on the first on zv300. layout 1 = zv902: the L1 core's words say what its window has (l1c_gain_word + 4i, table pointer l1c_gain_table). layout 2 = zv300: they are not known, so the hook sets and reads back its own (rf_bus_mode: rf_bus_writes or rf_bus_reads, the byte read in rf_bus_value) with table, the 44 steps of the radio's band 4 from the highest gain (from analog-n3; each measured on 01.00.0900, 2026-12-18).",
+    "$comment": "Receiver gain. The AP hook writes the radio chips over their SPI buses (RF_BUS(i) = rf_bus + rf_bus_stride*(i>>1): page register, then gain register reg_even/reg_odd with rf_bus_go, poll the done bit, rf_bus_ack), the same on both goggles: two antennas on each of two chips, 0 and 1 on chip rf_chip_first (zv300: the other way round; its antenna 0 followed chip 1's reg_even, 2026-12-19). layout 1 = zv902: the L1 core's words say what its window has (l1c_gain_word + 4i, table pointer l1c_gain_table). layout 2 = zv300: they are not known, so the hook sets and reads back its own (rf_bus_mode: rf_bus_writes or rf_bus_reads, the byte read in rf_bus_value) with table, the 44 steps of the radio's band 4 from the highest gain (from analog-n3; each measured on 01.00.0900, 2026-12-18).",
     "rf_bus": { "zv902": 1375766528, "zv300": 1375766528 },
+    "rf_chip_first": { "zv902": 0, "zv300": 1 },
     "rf_bus_stride": { "zv902": 2048, "zv300": 2048 },
     "rf_bus_word": { "zv902": 20, "zv300": 20 },
     "rf_bus_go": { "zv902": 28, "zv300": 28 },
@@ -123,19 +124,19 @@
     "power_base": { "zv902": 1375998008, "zv300": 0 }
   },
   "ants": {
-    "$comment": "The receiver chains: mask = dump engine antenna bits that exist (zv902 all four; zv300 RXDFE2+3 only = 0x0c, from analog-n3), count, all = settings combine value for the most antennas (zv902 2 = all four combined, zv300 1 = two combined), default = combine default, meters = 1 when the hook can pick the best antenna from RXDFE tick/power counters (zv300 addresses not verified yet: 0, best one uses the lowest receiver of the mask).",
-    "mask": { "zv902": 15, "zv300": 12 },
-    "count": { "zv902": 4, "zv300": 2 },
-    "all": { "zv902": 2, "zv300": 1 },
-    "default": { "zv902": 2, "zv300": 1 },
+    "$comment": "The receiver chains: mask = dump engine antenna bits (zv300: stock runs 2 and 3 only, the words of four turn on the others), count, all = settings combine value for the most antennas (2: all four combined), default = combine default, meters = 1 when the hook can pick the best antenna from the receivers' tick and power counters (not tried on zv300: 0).",
+    "mask": { "zv902": 15, "zv300": 15 },
+    "count": { "zv902": 4, "zv300": 4 },
+    "all": { "zv902": 2, "zv300": 2 },
+    "default": { "zv902": 2, "zv300": 2 },
     "meters": { "zv902": 1, "zv300": 0 }
   },
   "four": {
-    "$comment": "Goggles N3, 01.00.0900: the stock radio runs receivers 2 and 3 of four. These words, in the radio's RAM only and written by view/load.c before it starts, turn on all four. By LAP87, from Raven (raven-analog/raven#73 and #74, AGPL-3.0-or-later). at/stock/ours: receiver counts, masks, RF calibration and source index in L1C2 and BLLK, and the call into the log queue. sync: copies four receivers' counters instead of two, entered from entry_at. trace: drops a log record while its queue is busy, else the radio asserts; the two belong together. Every stock word is checked first. Not needed on zv902, which runs all four.",
+    "$comment": "Goggles N3, 01.00.0900: the stock radio runs receivers 2 and 3 of four. These words, in the radio's RAM only and written by view/load.c before it starts, turn on all four. By LAP87, from Raven (raven-analog/raven#73 and #74, AGPL-3.0-or-later). at/stock/ours: receiver counts, masks, RF calibration and source index in L1C2 and BLLK, and the call into the log queue. sync: copies four receivers' counters instead of two, entered from entry_at. trace: drops a log record while its queue is busy, else the radio asserts; the two belong together. The last seven words (0x7100da38 on) are ours: the radio's gain control knows the first two antennas only and opened the window of the other two at 17 dB with their external amplifiers off, 30 dB down; now both chips take the first two's gain. Every stock word is checked first. Not needed on zv902, which runs all four.",
     "enable": { "zv902": 0, "zv300": 1 },
-    "at": { "zv902": [0], "zv300": [1929571508, 1896011020, 1929553888, 1929495056, 1929495088, 1929496684, 1929496764, 1929499256, 1929490096, 1896042808, 1895879176, 1896108564, 1896108568] },
-    "stock": { "zv902": [0], "zv300": [2073434308, 2072844420, 1174947330, 1890075400, 1126187148, 4170007560, 4170007616, 1088457008, 17365141, 68810896, 1879701520, 4026558464, 47811] },
-    "ours": { "zv902": [0], "zv300": [637802692, 621025412, 1198540296, 1890066447, 537870476, 4169998351, 4169998351, 1088430095, 323663, 1044559, 3204466255, 4027017216, 47635] },
+    "at": { "zv902": [0], "zv300": [1929571508, 1896011020, 1929553888, 1929495056, 1929495088, 1929496684, 1929496764, 1929499256, 1929490096, 1896042808, 1895879176, 1896108564, 1896108568, 1895881272, 1895881276, 1895881280, 1895881284, 1895881380, 1895881384, 1895881392] },
+    "stock": { "zv902": [0], "zv300": [2073434308, 2072844420, 1174947330, 1890075400, 1126187148, 4170007560, 4170007616, 1088457008, 17365141, 68810896, 1879701520, 4026558464, 47811, 2821186097, 4171519553, 2413891692, 4171519552, 4043696079, 1443430420, 1443401697] },
+    "ours": { "zv902": [0], "zv300": [637802692, 621025412, 1198540296, 1890066447, 537870476, 4169998351, 4169998351, 1088430095, 323663, 1044559, 3204466255, 4027017216, 47635, 4187873841, 4171501724, 4187820140, 4171497629, 4187350991, 3204452372, 1440149] },
     "sync_at": { "zv902": 0, "zv300": 1896138216 },
     "sync": { "zv902": [0], "zv300": [1174582320, 536917619, 1662056000, 50459330, 807467091, 807467074, 341111360, 67171010, 1075902548, 1086126292, 1075902529, 3208125157, 2997697793, 3641126160, 1662056000, 50459330, 1075902531, 1075902530, 2998939649, 3688572932, 3157309027, 18288] },
     "trace_at": { "zv902": 0, "zv300": 1896138304 },

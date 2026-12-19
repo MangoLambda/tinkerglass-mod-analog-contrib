@@ -28,7 +28,6 @@
 #include "cp_offload.h"
 #if TG_TUNE_LAYOUT == 2
 #include "n3_scan_slot.h"
-#include "n3_path_align.h"
 #endif
 #include "iq_pack_lut.h"
 
@@ -77,7 +76,7 @@ typedef int      (*dev_write_fn)(void *dev, uint32_t off, const void *buf, uint3
  * (Goggles 3): five words, channel in the low 16 bits of cur_nf. Layout 2 (Goggles N3): the scan
  * word and two slot words, channel in the high 16 bits of cur_nf (from analog-n3). */
 #define TUNE_LAYOUT          TG_TUNE_LAYOUT
-#define PK_CP_ONLY           (TG_CP_LAYOUT == 2)     /* the N3 has one way to receive: both antennas, combined by the CP */
+#define PK_CP_ONLY           (TG_CP_LAYOUT == 2)     /* the N3 has one way to receive: all antennas, combined by the CP */
 #define TUNE_CUR_NF          TG_TUNE_CUR_NF
 #define TUNE_CUR_NF_SHIFT    TG_TUNE_CUR_NF_SHIFT
 #define TUNE_SCAN_BW         TG_TUNE_SCAN_BW
@@ -279,7 +278,6 @@ COLD static void search_hold(uint32_t wait_ms)
 
 COLD static void pk_cal_align(void);
 #if TUNE_LAYOUT == 2
-static path_align_t g_path_align;
 /* L1C2's search changes between its two channel slots every 480 ms: held while a picture is received, free while tuning
  * (held, 2 of 4 tunes after a picture and 5 in a row after a fresh load did not leave their channel, 2026-12-18). The
  * hold is the search's own "same slot" branch. From OpenN3Display, as is the rule when to write it: in the middle of a
@@ -321,7 +319,6 @@ COLD static void restore_digital_stock(void)
     search_release();
 #if TUNE_LAYOUT == 2
     n3_hold(0u);
-    path_align_restore(&g_path_align);  /* and its own antenna delays */
     const uint32_t cur = REG32(TUNE_SCAN_BW);
     REG32(TUNE_SCAN_BW) = (cur & 0x0000ffffu) | (5u << 16);
     REG32(TUNE_SLOT_A)  = tune_stock[1];
@@ -534,9 +531,6 @@ static void pk_antenna_scale(uint32_t peak)
  * copies into the table again; a radio start brings the calibration back. Forced mode 2 on antenna 1 gave clean pairs
  * at once (2026-12-09). */
 #define L1C_CAL_RESULT(a) (TG_CAL_RESULT_G2 + (a) * 0x24u)  /* group 2, + 0x90 receive mode, + 0x94.. taps, + 0xb0 valid */
-#if TUNE_LAYOUT == 2
-COLD static void pk_cal_align(void) { path_align_arm(&g_path_align); path_align_apply(&g_path_align); }
-#else
 COLD static void pk_cal_align(void)
 {
     for (uint32_t i = 0; i < ANTENNAS; i++) {
@@ -560,7 +554,6 @@ COLD static void pk_cal_align(void)
         g_win_old = WIN_PREPARED;
     }
 }
-#endif
 
 static uint32_t pk_antenna_start(void)
 {
@@ -1308,7 +1301,8 @@ COLD static uint8_t *pk_buffers(uint32_t flags, uint32_t *cached)
  * that once in some 800 changes stalled the L1 core (12600 changes, no restart, 2026-12-12).
  * The external amplifiers (about 18 dB) are switched by a timed unit only: a window opened with them on
  * keeps them on, and the table alone covers 86 dB. */
-#define RF_BUS(i)        (TG_GAIN_RF_BUS + TG_GAIN_RF_BUS_STRIDE * ((uint32_t)(i) >> 1))
+#define RF_CHIP(i)       ((uint32_t)(i) >> 1 ^ TG_GAIN_RF_CHIP_FIRST)
+#define RF_BUS(i)        (TG_GAIN_RF_BUS + TG_GAIN_RF_BUS_STRIDE * RF_CHIP(i))
 #define RF_BUS_WORD      TG_GAIN_RF_BUS_WORD   /* register << 8 | value */
 #define RF_BUS_GO        TG_GAIN_RF_BUS_GO
 #define RF_BUS_DONE      TG_GAIN_RF_BUS_DONE   /* bit 1: written */
@@ -1340,7 +1334,7 @@ static int rf_write(uint32_t i, uint32_t word)
 #endif
     REG32(bus + RF_BUS_ACK) = 2u;       /* one left over would pass for this one, and the next word would overrun it */
     REG32(bus + RF_BUS_WORD) = word;
-    REG32(bus + RF_BUS_GO) = (((0x52100000u + 0x1000u * (i >> 1)) >> 8) << 1) | 1u;
+    REG32(bus + RF_BUS_GO) = (((0x52100000u + 0x1000u * RF_CHIP(i)) >> 8) << 1) | 1u;
     for (uint32_t k = 0; k < 2000u; k++)
         if (REG32(bus + RF_BUS_DONE) & 2u) { REG32(bus + RF_BUS_ACK) = 2u; return 1; }
     return 0;
@@ -1370,7 +1364,7 @@ static uint32_t rf_read(uint32_t i, uint32_t reg)       /* reg << 8, as the gain
     const uint32_t bus = RF_BUS(i);
     REG32(bus + TG_GAIN_RF_BUS_MODE) = TG_GAIN_RF_BUS_READS;
     REG32(bus + RF_BUS_WORD) = 0x8000u | reg;
-    REG32(bus + RF_BUS_GO) = (((0x52100000u + 0x1000u * (i >> 1)) >> 8) << 1) | 1u;
+    REG32(bus + RF_BUS_GO) = (((0x52100000u + 0x1000u * RF_CHIP(i)) >> 8) << 1) | 1u;
     for (uint32_t k = 0; k < 2000u && !(REG32(bus + RF_BUS_DONE) & 4u); k++) { }
     const uint32_t v = REG32(bus + TG_GAIN_RF_BUS_VALUE) & 0xffu;
     REG32(bus + RF_BUS_ACK) = 4u;
@@ -1620,7 +1614,7 @@ COLD static uint32_t pk_probe_dup2(uint32_t base)
 /* Where the CP puts frame k (0 or 1) */
 #if PK_CP_ONLY
 #define PK_CP_SLOT(k) (g_stream_buf + (k) * CP_OUT_SLOT_MAX)
-static uint32_t g_pk_dup2;      /* the ring has every sample twice: the antennas' delays differ (n3_path_align.h) */
+static uint32_t g_pk_dup2;      /* the ring has every sample twice: the antennas' delays differ (pk_cal_align) */
 COLD static void pk_refuse(void *dev, uint32_t n, uint32_t fmt)
 {
     struct odji_rsp e = { ODJI_MAGIC, CMD_IQ_STREAM_PACKED, IQP_STATUS(n, fmt, 0u), 0u };
@@ -1884,7 +1878,7 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
             ant_dst[1] |= hb_word1(&g_hb.h, (int)g_hb.looked, (int)g_hb.side, (int)g_hb.used);
             ant_dst[2] |= hb_word2(g_hb.gain);
             g_hb.looked = 0u;
-            g_cp_fine = PK_CP_ONLY ? 0u : cp_up(peak >> 4);
+            g_cp_fine = cp_up(peak >> 4);
 #if PK_CP_ONLY
             cp_cycles += cp->last_cycles;
 #endif
@@ -1967,7 +1961,8 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
 #if PK_CP_ONLY
     st.cp_cycles_lo = (uint32_t)cp_cycles;
     st.cp_cycles_hi = (uint32_t)(cp_cycles >> 32);
-    st.align = g_pk_dup2 | (g_path_align.report & 15u) << 4 | (g_path_align.report >> 8 & 15u) << 8 | (g_path_align.report >> 16 & 15u) << 12;
+    st.align = g_pk_dup2;
+    for (uint32_t i = 0; i < ANTENNAS; i++) st.align |= (REG32(L1C_CAL_MODE(i)) >> 16 & 15u) << (4u + 4u * i);
     st.gain_again = g_n3_again;
 #endif
     if (ok) {

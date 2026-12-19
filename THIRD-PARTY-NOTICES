@@ -39,9 +39,6 @@ The scan-slot selection in hook/n3_scan_slot.h adapts n3_scan_slot.h. It
 retains GPL-3.0-or-later. See LICENSE.analog-n3 for the GPL v3 text. The
 combined work uses section 13. No additional linking permission is claimed.
 
-hook/n3_path_align.h and test/n3_path_align_test.c are n3_path_align.h and
-test_n3_path_align.c from the same revision (GPL-3.0-or-later), changed.
-
 ===================================================================
 Raven
 ===================================================================

@@ -134,7 +134,7 @@ struct iqp_stats {
 #if TG_CP_LAYOUT == 2            /* the Goggles N3's hook */
     uint32_t cp_cycles_lo;      /* the CP's, combining */
     uint32_t cp_cycles_hi;
-    uint32_t align;             /* bit 0: every sample twice, then 4 bits each: n3_path_align.h's report, the delay modes it found of both antennas */
+    uint32_t align;             /* bit 0: every sample twice, then 4 bits each: the delay modes of the four antennas */
     uint32_t gain_again;        /* times the radio chip had lost the gain we set */
 #endif
 };

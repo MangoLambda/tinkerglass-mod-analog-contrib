@@ -805,9 +805,11 @@ static uint32_t heard(const radio_frame_t *r) {
     return h->peak | (uint32_t)(hud_peak_gain(g_file != NULL, r->gain, g_gain) + 128) << 16 | ants << 24;
 }
 
+static uint32_t g_owed;                 /* samples frame_direct had no room for; under C.mu */
 /* A frame of the radio or of a recording, in the cleaner or in the radio's own thread */
 static void frame_in(radio_frame_t *r) {
     pthread_mutex_lock(&C.mu);
+    r->u.h.lost += g_owed; g_owed = 0;
     g_lost += r->u.h.lost;
     if (r->u.h.n) {
         const uint32_t pk = r->u.h.peak;
@@ -826,14 +828,14 @@ static void frame_in(radio_frame_t *r) {
 }
 
 static void frame_direct(radio_frame_t *r) {
-    static uint32_t owed;
     if (__atomic_load_n(&C.end, __ATOMIC_RELAXED)) return;
     pthread_mutex_lock(&C.mu);
     const int full = C.wr - C.rd >= BLOCKS - 1;
+    if (r && full) g_owed += r->u.h.n + r->u.h.lost;
     pthread_mutex_unlock(&C.mu);
-    if (r && full) { owed += r->u.h.n + r->u.h.lost; return; }          /* the radio's thread never waits for the decoder: its transfers would
+    if (r && full) return;                                              /* the radio's thread never waits for the decoder: its transfers would
                                                                          * run out, and the stream break */
-    if (r) { r->u.h.lost += owed; owed = 0; frame_in(r); return; }
+    if (r) { frame_in(r); return; }
     pthread_mutex_lock(&C.mu);
     if (!C.end) C.end = 2;
     pthread_cond_broadcast(&C.cv);

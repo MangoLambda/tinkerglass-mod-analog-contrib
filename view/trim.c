@@ -19,6 +19,7 @@
 int trim_open(void) { return -1; }
 void trim_set(double ppm) { (void)ppm; }
 void trim_own(void) {}
+void trim_base(double ppm) { (void)ppm; }
 void trim_close(void) {}
 int trim_back(void) { return -1; }
 #else
@@ -78,7 +79,9 @@ static void put(double ppm) {
     if (is != was) T.reg[2] = is;
 }
 
-void trim_set(double ppm) { if (fabs(ppm) <= TRIM_MOST) put(TG_CLOCK_BASE_PPM + ppm); }
+static double g_base = TG_CLOCK_BASE_PPM;
+void trim_base(double ppm) { if (fabs(ppm) + TRIM_MOST <= TRIM_SPAN) g_base = ppm; }
+void trim_set(double ppm) { if (fabs(ppm) <= TRIM_MOST) put(g_base + ppm); }
 void trim_own(void) { put(0); }
 
 void trim_close(void) {

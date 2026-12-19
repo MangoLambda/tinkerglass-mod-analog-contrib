@@ -93,14 +93,20 @@ static void pace_now(void) {
     pthread_mutex_lock(&G.mu);
     h = G.p.h1; v = G.p.v1;
     const int lock = G.p.lock;
-    const double at = G.p.at, T = h * (double)v / PACE_PIXELS / (1 + G.p.clock * 1e-6), warm = G.p.warm;
+    const int m = G.p.m1;
+    const double at = G.p.at, T = h * (double)v / PACE_MODE[m].pixels / (1 + G.p.clock * 1e-6), warm = G.p.warm;
+    double pixels = PACE_MODE[G.p.m].pixels;    /* as it runs before the first try */
     pthread_mutex_unlock(&G.mu);
     do {
         int h0, v0;
         screen_timing(&h0, &v0);
-        const double after = fast ? SCREEN_START_FAST : h == h0 && v == v0 ? SCREEN_START : SCREEN_START_NEW, takes = h0 * (double)v0 / PACE_PIXELS + after;
-        ok = screen_stop(h, v) == 0;
-        if (TG_PANEL_FIXED && ok) trim_set(G.p.clock);  /* the panel's own timing: the clock alone makes it the camera's rate */
+        const double after = fast ? SCREEN_START_FAST : h == h0 && v == v0 ? SCREEN_START : SCREEN_START_NEW, takes = h0 * (double)v0 / pixels + after;
+        ok = screen_stop(h, v, m) == 0;
+        pixels = PACE_MODE[m].pixels;
+        if (TG_PANEL_FIXED && ok) {     /* one of DJI's modes: the clock makes it the camera's rate */
+            trim_base(m ? TG_CLOCK_PAL_BASE_PPM : TG_CLOCK_BASE_PPM);
+            trim_set(G.p.clock);
+        }
         const double soon = (double)now_us() + 300 + takes, start = at + ceil((soon - at) / T) * T - takes;
         for (double d; (d = start - (double)now_us()) > 0;) if (d > 200) usleep((useconds_t)(d - 100));
         ok = screen_start() == 0 && ok;

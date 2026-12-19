@@ -59,7 +59,8 @@ static result_t fly(double phase, double skew, double known, double field, doubl
             pace_begin(&p);                     /* the next field does not wait for the panel */
             const double at = p.at;
             pace_set(&p);
-            CHECK(p.h > PACE_H * 0.852 && p.h < PACE_H * 1.241 && p.h >= PACE_H_MIN && p.v >= PACE_V_MIN && p.v <= PACE_V_MAX, "%d x %d", p.h, p.v);
+            if (TG_PANEL_FIXED) CHECK(p.h == PACE_MODE[p.m].h && p.v == PACE_MODE[p.m].v && p.m == (field > 18000), "%d x %d, mode %d", p.h, p.v, p.m);
+            else CHECK(p.h > PACE_H * 0.852 && p.h < PACE_H * 1.241 && p.h >= PACE_H_MIN && p.v >= PACE_V_MIN && p.v <= PACE_V_MAX, "%d x %d", p.h, p.v);
             const double T = pace_period(&p) * slow;
             vs = at + ceil((f + 25000 - at) / T) * T + (rnd() - 0.3) * 1000 + g_miss;
             r.sets++;
@@ -76,7 +77,7 @@ static result_t fly(double phase, double skew, double known, double field, doubl
             if (!row) late = measured() + 301;
             const double t = f + row * line_in + (g_real ? late + rnd() * 100 : rnd() * jitter);
             pace_rows(&p, row, t);
-            double w = fmod(vs + (PACE_BLANK + g_win_y0 + row) * pace_row(&p) * slow - t, T);
+            double w = fmod(vs + (PACE_MODE[p.m].blank + g_win_y0 + row) * pace_row(&p) * slow - t, T);
             if (w < 0) w += T;
             if (w > T * 0.8) w -= T;
             if (w < least) least = w;
@@ -108,8 +109,8 @@ static result_t fly(double phase, double skew, double known, double field, doubl
 /* The Goggles N3's panel leaves little room around the picture (PACE_H_MIN), so fewer pairs of factors: without a clock that
  * follows, the nearest is up to 16 ppm off instead of 3, and in ten minutes the panel is set up to twice more, with no late rows. With one it is all the same. */
 static const int few = PACE_H_MIN > 0;
-/* A panel whose timing stays DJI's follows NTSC, and with its clock only: the flights without one, and PAL, are not for it */
-static const int fixed = TG_PANEL_FIXED, stds = TG_PANEL_FIXED ? 1 : 2;
+/* A panel whose timing stays DJI's follows with its clock only: the flights without one are not for it. PAL needs a 50 Hz mode */
+static const int fixed = TG_PANEL_FIXED, stds = TG_PANEL_FIXED && !TG_PANEL_PAL_MODE ? 1 : 2;
 
 int main(void) {
     const double NTSC = 1001e6 / 60000, PAL = 20000;
@@ -225,7 +226,7 @@ int main(void) {
     }
     g_bias = 0;
     if (fixed) {    /* what its clock cannot reach is left alone; the quad switched off and on is followed as elsewhere */
-        static const double other[] = { 20000, 1001e6 / 60000 * 262 / 262.5, 1001e6 / 60000 * 263 / 262.5 };
+        static const double other[] = { 20000 * 312 / 312.5, 1001e6 / 60000 * 262 / 262.5, 1001e6 / 60000 * 263 / 262.5 };
         for (int i = 0; i < 3; i++) { const result_t r = fly(5000, 18e-6, 18e-6, other[i], 0, 60); CHECK(!r.sets, "a field of %.0f us: set %d times", other[i], r.sets); }
         for (int k = 0; k < 40; k++) {
             g_away = k * NTSC / 40;
@@ -234,6 +235,13 @@ int main(void) {
             CHECK(r.sets <= 2 && !r.off && fabs(r.mean - PACE_AHEAD) < 250 && r.end < 3300, "back %.0f later: set %d times, %.0f ahead", g_away, r.sets, r.mean);
         }
         g_away = -1;
+        for (int k = 0; k < 24 && stds == 2; k++) {     /* another camera, of the other standard: the panel changes its mode */
+            const double field = k & 1 ? PAL : NTSC;
+            const result_t r = fly(k * field / 24, 18e-6, 18e-6, field, 0, 240);
+            CHECK(r.sets <= 2 && !r.off && g_last.m == (k & 1) && fabs(r.mean - PACE_AHEAD) < 60, "to %s, phase %d: set %d times, mode %d, %.0f ahead", k & 1 ? "PAL" : "NTSC", k, r.sets, g_last.m, r.mean);
+            g_goes_on = 1;
+        }
+        g_goes_on = 0;
     }
     {   /* far from the aim with the clock at the end of its range, nothing is learnt; and no start asks for more than the range */
         pace_t p;

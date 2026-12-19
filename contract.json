@@ -214,13 +214,19 @@
     "up_ms": 60000
   },
   "panel": {
-    "$comment": "The panel's timing as DJI's display driver takes it (view/screen.c, view/pace.h). words: kHz; pixels shown, sync from, sync to, all, skew; the same of the rows; flags. h and v: ours for NTSC, with blanking. blank: rows from the vertical sync to the first one shown. v_min, v_max, h_min: what is tried for the camera's rate. own_hz: what the panel does by itself. zv902: an OLED of 100 Hz. zv300: an LCD of 60 Hz, its words read on 01.00.0900 (2026-12-18). fixed = 1: its timing stays DJI's own, SELinux keeps our service from setting one (ioctl 0x4423 of /dev/dji_display, 2026-12-19); the camera's rate comes from the pixel clock alone (clock.base_ppm), so only 59.94 Hz is followed and PAL is shown in whole fields.",
+    "$comment": "The panel's timing as DJI's display driver takes it (view/screen.c, view/pace.h). words: kHz; pixels shown, sync from, sync to, all, skew; the same of the rows; flags. h and v: ours for NTSC, with blanking. blank: rows from the vertical sync to the first one shown. v_min, v_max, h_min: what is tried for the camera's rate. own_hz: what the panel does by itself. zv902: an OLED of 100 Hz. zv300: an LCD of 60 Hz, its words read on 01.00.0900 (2026-12-18). fixed = 1: its timing stays DJI's own, SELinux keeps our service from setting one (ioctl 0x4423 of /dev/dji_display, 2026-12-19); the camera's rate comes from the pixel clock alone (clock.base_ppm), so only rates near one of its modes are followed: own_mode with the clock at base_ppm for NTSC, and for PAL pal_mode, DJI's own 50 Hz for this panel (display_frame_rate_map.json; its words read back on the goggles, 2026-12-19) at pal_base_ppm. zv902 sets timings of its own and does not use the pal_ numbers.",
     "chase": { "zv902": 1, "zv300": 1 },
     "words": { "zv902": [237600, 1920, 2040, 2084, 3465, 0, 1080, 1128, 1130, 1144, 0, 0, 0], "zv300": [148500, 1920, 2110, 2112, 2200, 0, 1080, 1092, 1094, 1125, 0, 0, 0] },
     "khz": { "zv902": 237600, "zv300": 148500 },
     "h": { "zv902": 3465, "zv300": 2200 },
     "v": { "zv902": 1144, "zv300": 1125 },
     "fixed": { "zv902": 0, "zv300": 1 },
+    "own_mode": { "zv902": 0, "zv300": 2022 },
+    "pal_mode": { "zv902": 0, "zv300": 1958 },
+    "pal_khz": { "zv902": 237600, "zv300": 118800 },
+    "pal_h": { "zv902": 3465, "zv300": 2086 },
+    "pal_v": { "zv902": 1144, "zv300": 1139 },
+    "pal_blank": { "zv902": 16, "zv300": 39 },
     "blank": { "zv902": 16, "zv300": 33 },
     "h_min": { "zv902": 0, "zv300": 2180 },
     "v_min": { "zv902": 1112, "zv300": 1112 },
@@ -235,6 +241,7 @@
     "version": 32,
     "fixed": "dji,no-change-rate",
     "base_ppm": { "zv902": 0, "zv300": -999 },
+    "pal_base_ppm": { "zv902": 0, "zv300": -21 },
     "most_ppm": { "zv902": 100, "zv300": 200 }
   },
 

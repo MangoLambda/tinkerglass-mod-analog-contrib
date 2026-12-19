@@ -32,8 +32,8 @@ for (const platform of ["zv902", "zv300"]) {
     const exe = join(BIN, platform);
     const flags = {
       TG_TUNE_WIDE_DEFAULT: contract.tune.wide_default,
-      TG_ANTS_DEFAULT: contract.ants.default[platform],
-      TG_ANTS_ALL: contract.ants.all[platform],
+      TG_ANTS_DEFAULT: contract.ants.default,
+      TG_ANTS_ALL: contract.ants.all,
       TG_CAPS_CP: contract.caps.cp[platform],
     };
     execFileSync("cc", [

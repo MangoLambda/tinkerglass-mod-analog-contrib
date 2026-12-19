@@ -244,7 +244,6 @@ static void fixed_open(void) {
 static void timing_open(void) {
     uint32_t w[64] = { 0 };
     S.h = S.v = 0;
-    if (!TG_PANEL_CHASE) return;        /* never tried with this panel: left as it is */
     if (TG_PANEL_FIXED) { fixed_open(); return; }
     S.mode = H.mode_get(S.disp, w) || w[0] == MODE_OWN ? MODE_PANEL : w[0];
     memset(w, 0, sizeof w);

@@ -26,15 +26,6 @@
 #include "capture.h"
 #include "tg_analog_contract.h"
 
-#if !TG_CAPS_CAPTURE
-/* Goggles N3 (contract caps.capture = 0): DJI's capture loop is not the Goggles 3 one, left alone */
-int capture_full(int on)
-{
-    (void)on;
-    return CAPTURE_OK;
-}
-#else
-
 /* libOmxLcdcWBSource.so, the loop after its first wait, by file offset: the type (3: drop all, 1: wait once more, else go
  * on), then the second wait; nothing after it reads the call's result */
 static const uint32_t LOOP[] = TG_CAPTURE_LOOP_AT, WORD[] = TG_CAPTURE_LOOP_WORDS;
@@ -120,5 +111,3 @@ int capture_full(int on)
     close(fd);
     return r;
 }
-
-#endif /* TG_CAPS_CAPTURE */

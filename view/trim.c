@@ -14,16 +14,6 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#if !TG_CAPS_CLOCK
-/* Goggles N3 (contract caps.clock = 0): no tested panel PLL there; leave the clock alone */
-int trim_open(void) { return -1; }
-void trim_set(double ppm) { (void)ppm; }
-void trim_own(void) {}
-void trim_base(double ppm) { (void)ppm; }
-void trim_close(void) {}
-int trim_back(void) { return -1; }
-#else
-
 #define NODE TG_CLOCK_NODE "/"
 enum { FRACTION_ON = 1u << 27 };
 
@@ -92,5 +82,3 @@ void trim_close(void) {
 }
 
 int trim_back(void) { const int rc = trim_open(); if (rc == 0) trim_close(); return rc; }
-
-#endif /* TG_CAPS_CLOCK */

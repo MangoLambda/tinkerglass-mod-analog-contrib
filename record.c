@@ -43,20 +43,6 @@
 #include "tg_analog_contract.h"
 #include "tg_sym.h"
 
-#if !TG_CAPS_RECORD
-/* Goggles N3 (contract caps.record = 0): DJI's recorder and its hooks are Goggles 3 only */
-void record_start(const tg_host *host) { (void)host; }
-int record_runs(void) { return 0; }
-int record_press(int trigger, int long_press) { (void)trigger; (void)long_press; return 0; }
-void record_step(int analog, const char *status) { (void)analog; (void)status; }
-int record_wanted(int trigger, int long_press, int running) { (void)trigger; (void)long_press; (void)running; return 0; }
-int record_rate(int start, int standard, int idle, int pending, uint32_t num, uint32_t den, uint32_t *to_num, uint32_t *to_den)
-{
-    (void)start; (void)standard; (void)idle; (void)pending; (void)num; (void)den; (void)to_num; (void)to_den;
-    return 0;
-}
-#else
-
 enum { BY_QUICK_BAR = RECORD_BY_QUICK_BAR, BY_TOOL_BAR, BY_DEBUG_UI, BY_RC, BY_MOTOR_UP, BY_MOTOR_OFF };
 enum { IDLE = 1, STARTING, RECORDING, STOPPING };       /* media_rec_record_status_e */
 
@@ -470,5 +456,3 @@ void record_start(const tg_host *host)
         TG_LOG(H, TG_WARN, "recording: the frame rate and times of DJI's files stay as DJI has them: missing symbols");
     }
 }
-
-#endif /* TG_CAPS_RECORD */

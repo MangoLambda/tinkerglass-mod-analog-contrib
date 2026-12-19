@@ -6,7 +6,6 @@
 #include <string.h>
 #include <time.h>
 #include "fm_cvbs_demod.h"
-#include "iqlp.h"
 #include "radio.h"
 #include "../files_lock.h"
 #include "../spectrum.h"
@@ -159,15 +158,6 @@ static int video(int mhz, int gain, double *offset, int *last_mhz, int *last_gai
         wait_epoch = 0;
         if (f->u.h.lost) fm_cvbs_skip(&d, f->u.h.lost);
         const uint8_t *ph = f->u.bytes + sizeof f->u.h;
-        if ((f->u.h.fmt & IQP_FMT_MASK) == IQP_FMT_IQ8_MRC4) {
-            static uint8_t lut[IQP_LUT_SIZE], turned[IQLP_MAX]; static int built;
-            static iqlp_t lp;
-            if (!built) { iqp_build_phase_lut(lut); built = 1; }
-            if (f->u.h.n > IQLP_MAX) f->u.h.n = IQLP_MAX;
-            iqlp_load8(&lp, (const int8_t *)ph + IQP_IQ8_MRC4_PRELUDE, f->u.h.n, (int)(IQP_IQ8_MRC4_UP(*(const uint32_t *)(const void *)ph) & 3u));
-            iqlp_bare(&lp, f->u.h.n, lut, turned);
-            ph = turned;
-        }
         for (uint32_t o = 0; o < f->u.h.n; o += 4096)
             fm_cvbs_process_phase8(&d, ph + o, f->u.h.n - o < 4096 ? f->u.h.n - o : 4096);
         samples += f->u.h.n;

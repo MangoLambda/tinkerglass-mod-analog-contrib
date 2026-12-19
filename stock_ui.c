@@ -47,10 +47,11 @@
 #include "tg_sym.h"
 
 #define EXPORT __attribute__((visibility("default")))
-/* The children of dji_glasses have these preloaded too, so the real one is looked up at the first call */
+/* The children of dji_glasses have these preloaded too, so the real one is looked up at the first call. NULL, after this library,
+ * here and in the other files: &fn can be core.display's hook of the same name, and the next one after that is ours */
 #define REAL(ret, fn, ...) \
     static ret (*real)(__VA_ARGS__); \
-    if (!real) real = (ret (*)(__VA_ARGS__))tg_sym_next(#fn, (const void *)fn)
+    if (!real) real = (ret (*)(__VA_ARGS__))tg_sym_next(#fn, NULL)
 
 /* MxNotificationNotification */
 #define LINE_CAPTION 0x48        /* for the line */

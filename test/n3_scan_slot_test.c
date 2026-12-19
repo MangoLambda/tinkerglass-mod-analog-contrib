@@ -42,6 +42,8 @@ int main(void)
         }
     }
     CHECK(n3_tune_wait_ms(0) == 800u && n3_tune_wait_ms(1) >= 960u);
+    for (uint32_t slot = 0u; slot < 2u; slot++)       /* to the other slot at once, and there for its whole turn */
+        for (uint32_t ms = 1u; ms < 480u; ms++) CHECK((n3_slot_ms(slot) + ms) / 10u % 96u / 48u == 1u - slot);
 
     int fast[2] = { 0, 0 }, n = 1000;
     srand(3);

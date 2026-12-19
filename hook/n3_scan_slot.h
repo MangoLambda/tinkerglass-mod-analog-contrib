@@ -37,6 +37,13 @@ static inline uint32_t n3_slot0_nf(uint32_t bw_word, uint32_t nf, uint32_t cur)
     return nf;
 }
 
+/* The search is on slot (ms / 10 % 96) / 48. The count that sends it to the other slot at its next millisecond, with the
+ * whole 480 ms to go there; without it a tune waits for the rest of the current slot's. */
+static inline uint32_t n3_slot_ms(uint32_t slot_now)
+{
+    return slot_now ? 0u : 480u;
+}
+
 /* L1C switches slots every 480 ms; reaching slot 1 from slot 1 takes two switches. */
 static inline uint32_t n3_tune_wait_ms(int one_slot)
 {

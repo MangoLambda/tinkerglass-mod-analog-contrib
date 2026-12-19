@@ -368,6 +368,10 @@ COLD static uint32_t tune_5g_sync(uint32_t nf, uint32_t *out_ms)
     for (; ms < wait_ms; ms++) {
         cur = tune_cur_nf();
         if (cur == nf) break;
+#if TUNE_LAYOUT == 2
+        /* again in case the search counted on at the same moment, or went to the neighbour first */
+        if (ms % 40u == 0u) REG32(TG_TUNE_SLOT_MS_AT) = n3_slot_ms((REG32(TG_TUNE_SLOT_NOW_AT) >> 8) & 0xffu);
+#endif
         VTASK_DELAY(1);
     }
 #if TUNE_LAYOUT == 2

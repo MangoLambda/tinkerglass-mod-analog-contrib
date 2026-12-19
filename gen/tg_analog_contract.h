@@ -111,6 +111,7 @@
 #define TG_ANTS_ALL 2
 #define TG_ANTS_DEFAULT 2
 #define TG_ANTS_METERS 1
+#define TG_ANTS_HUD_SWAP 0
 
 #define TG_LOAD_QUIET_MS 20
 

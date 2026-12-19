@@ -126,12 +126,13 @@
     "power_base": { "zv902": 1375998008, "zv300": 1375998008 }
   },
   "ants": {
-    "$comment": "The receiver chains: mask = dump engine antenna bits (zv300: stock runs 2 and 3 only, the words of four turn on the others), count, all = settings combine value for the most antennas (2: all four combined), default = combine default, meters = 1 when the hook can pick the best antenna from the receivers' tick and power counters.",
+    "$comment": "The receiver chains: mask = dump engine antenna bits (zv300: stock runs 2 and 3 only, the words of four turn on the others), count, all = settings combine value for the most antennas (2: all four combined), default = combine default, meters = 1 when the hook can pick the best antenna from the receivers' tick and power counters, hud_swap = 1 when in each pair of bits (0 1, 2 3) the right antenna comes first: the HUD and its icon have the left one first (zv300: bit 3 is the left one outside, 2 the right one, 1 the left one inside, 0 the right one; covered by hand one by one, 2026-12-19).",
     "mask": { "zv902": 15, "zv300": 15 },
     "count": { "zv902": 4, "zv300": 4 },
     "all": { "zv902": 2, "zv300": 2 },
     "default": { "zv902": 2, "zv300": 2 },
-    "meters": { "zv902": 1, "zv300": 1 }
+    "meters": { "zv902": 1, "zv300": 1 },
+    "hud_swap": { "zv902": 0, "zv300": 1 }
   },
   "load": {
     "$comment": "Loading the radio (view/load.c): quiet_ms = how long its boot loader has to be silent after a prompt before the next command goes out. Every command waits for it, and the N3 needs some 200 of them.",

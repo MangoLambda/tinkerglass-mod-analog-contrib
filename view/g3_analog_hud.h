@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include "../gen/tg_analog_contract.h"
 
 #define G3H_SIDE_OFF     0
 #define G3H_SIDE_LEFT    1
@@ -469,7 +470,7 @@ static void g3h_draw_design4_goggles(uint32_t *buf, int w, int h,
                     a3 ? 0xffffffu : rim_rgb, a3 ? 0.88f : 0.62f);
 
     /* the headband over the goggles, each half the antenna in it */
-    for (int side = 0; side < 2; side++) {
+    for (int side = 0; TG_CAPS_HEADBAND && side < 2; side++) {
         static const float BAND[3][2] = { {8.6f, 4.6f}, {6.4f, 8.6f}, {1.9f, 10.4f} };     /* out from the middle, up from the frame */
         const int on = side ? h3 : h2;
         for (int i = 0; i < 2; i++) {

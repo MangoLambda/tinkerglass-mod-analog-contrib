@@ -31,7 +31,7 @@ for (const platform of ["zv902", "zv300"]) {
   test(`settings: picture controls with ${platform} defaults`, () => {
     const exe = join(BIN, platform);
     const flags = {
-      TG_TUNE_WIDE_DEFAULT: contract.tune.wide_default[platform],
+      TG_TUNE_WIDE_DEFAULT: contract.tune.wide_default,
       TG_ANTS_DEFAULT: contract.ants.default[platform],
       TG_ANTS_ALL: contract.ants.all[platform],
       TG_CAPS_CP: contract.caps.cp[platform],

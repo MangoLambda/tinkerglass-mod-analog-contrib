@@ -40,7 +40,7 @@
     "pkt_init": { "zv902": 138077, "zv300": 162175 }
   },
   "tune": {
-    "$comment": "The L1C scan/tune words and where it reports what is tuned, per platform. layout 1 (zv902 Goggles 3): scan_bw/slot_a/slot_bw/slot_b/slot_b_bw are G3 SCAN_SLOT0_A, SLOT1_A, SLOT1_BW, SLOT0_B, SLOT1_B; cur_nf_shift 0 (channel in the low 16 bits of cur_nf); stock restored for digital O4. layout 2 (zv300 Goggles N3, values and layout from analog-n3, live on fw 01.00.0900): scan_bw = L1C_SCAN_BW (bandwidth in the high 16 bits), slot_a = SCAN_SLOT0, slot_bw = SCAN_SLOT1; tune writes two words ((slot_a & 0xffff) | nf<<16, (slot_bw & 0xffff0000) | nf); cur_nf_shift 16 (channel in the high 16 bits); restore sets the bandwidth to 5 and stock[1], stock[2]. slot_b and slot_b_bw are unused on zv300. open_* and hold_*: zv300's two words in L1C2's search, from OpenN3Display. open (movs r2, #2) keeps the receiver listening and is written by the loader; hold (beq 0x73029e34 -> b 0x73029e34) keeps the channel slot and is stock while tuning. zv902 has its own in 'search'. wide_default: 20 MHz (1) on zv902; 10 MHz (0) on zv300, where 20 MHz works on the goggles with all four antennas (2026-12-19) but has not been compared on a weak signal yet; only the search's slot 1 takes the bandwidth, slot 0 stays at 10 MHz. slot_ms_at = the search's count of milliseconds, from which it takes its slot (480 ms each); slot_now_at = the word with the slot it is on in bits 8-15 (read in the search's code, 2026-12-19).",
+    "$comment": "The L1C scan/tune words and where it reports what is tuned, per platform. layout 1 (zv902 Goggles 3): scan_bw/slot_a/slot_bw/slot_b/slot_b_bw are G3 SCAN_SLOT0_A, SLOT1_A, SLOT1_BW, SLOT0_B, SLOT1_B; cur_nf_shift 0 (channel in the low 16 bits of cur_nf); stock restored for digital O4. layout 2 (zv300 Goggles N3, values and layout from analog-n3, live on fw 01.00.0900): scan_bw = L1C_SCAN_BW (bandwidth in the high 16 bits), slot_a = SCAN_SLOT0, slot_bw = SCAN_SLOT1; tune writes two words ((slot_a & 0xffff) | nf<<16, (slot_bw & 0xffff0000) | nf); cur_nf_shift 16 (channel in the high 16 bits); restore sets the bandwidth to 5 and stock[1], stock[2]. slot_b and slot_b_bw are unused on zv300. open_* and hold_*: zv300's two words in L1C2's search, from OpenN3Display. open (movs r2, #2) keeps the receiver listening and is written by the loader; hold (beq 0x73029e34 -> b 0x73029e34) keeps the channel slot and is stock while tuning. zv902 has its own in 'search'. wide_default: 1 = 20 MHz without a setting, as mod.json shows it (zv300: flown on 2026-12-19). zv300: only the search's slot 1 takes the bandwidth, slot 0 stays at 10 MHz. slot_ms_at = the search's count of milliseconds, from which it takes its slot (480 ms each); slot_now_at = the word with the slot it is on in bits 8-15 (read in the search's code, 2026-12-19).",
     "layout": { "zv902": 1, "zv300": 2 },
     "cur_nf": { "zv902": 1898221436, "zv300": 1898155436 },
     "scan_bw": { "zv902": 1898474160, "zv300": 1898263324 },
@@ -57,7 +57,7 @@
     "hold_ours": { "zv902": 0, "zv300": 1931534400 },
     "slot_ms_at": { "zv902": 0, "zv300": 1898235128 },
     "slot_now_at": { "zv902": 0, "zv300": 1898235136 },
-    "wide_default": { "zv902": 1, "zv300": 0 },
+    "wide_default": 1,
     "stock": { "zv902": [264704, 139853825, 5, 264704, 329814], "zv300": [0, 167772672, 67670, 0, 0] }
   },
   "search": {

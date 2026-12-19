@@ -539,6 +539,19 @@ COLD static void pk_cal_align(void)
 {
     for (uint32_t i = 0; i < ANTENNAS; i++) {
         const uint32_t e = REG32(L1C_CAL_MODE(i));
+#if PK_N3
+        /* The N3 calibrates the two antennas its stock radio uses. The other two get noise for their I/Q correction
+         * (+0x10: the imaginary, the real part, Q11; 48 to 205 for the real one, 1799 to 2031 on the first two), marked
+         * as valid: Q all but gone, a mirror image as strong as the signal (2026-12-19). Theirs is then none at all */
+        const uint32_t iq = REG32(L1C_CAL_MODE(i) + 0x10u);
+        const int32_t im = (int16_t)(iq & 0xffffu), re = (int16_t)(iq >> 16);
+        if (!(e & 0xffffu) && (re < 1536 || re > 2560 || im < -512 || im > 512)) {
+            const uint32_t r = L1C_CAL_RESULT(i);
+            if (REG32(r + 0xb0u)) { REG32(r + 0xa4u) = 0u; REG32(r + 0xa8u) = 2048u; }
+            REG32(L1C_CAL_MODE(i) + 0x10u) = 2048u << 16;
+            g_win_old = WIN_PREPARED;
+        }
+#endif
         if ((e & 0xffffu) || ((e >> 16) & 0xffu) != 3u) continue;    /* not calibrated, or mode 2 already */
         const uint32_t w1 = REG32(L1C_CAL_MODE(i) + 4u), w2 = REG32(L1C_CAL_MODE(i) + 8u);
         const int32_t c0 = (int16_t)(w1 & 0xffffu), c1 = (int16_t)(w1 >> 16), c2 = (int16_t)(w2 & 0xffffu), c3 = (int16_t)(w2 >> 16);

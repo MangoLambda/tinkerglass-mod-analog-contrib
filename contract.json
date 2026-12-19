@@ -160,11 +160,11 @@
     "box_got": { "zv902": 108008, "zv300": 1143088 }
   },
   "caps": {
-    "$comment": "Hardware features the port has for a platform: 1 = yes, 0 = not yet (compiled out or ignored). zv902 (Goggles 3 fw 01.00.1600) has all of them; zv300 (Goggles N3 fw 01.00.0900): cp = the second core combines the antennas, dvr = the port's own recorder, off since DJI's is used as on the Goggles 3, clock = no tested panel PLL on the N3, gfsk = 2.4 GHz agent pins not verified yet, headband = two more antennas in the headband behind switches (the N3 has none: its pins are left alone and the HUD does not draw them).",
+    "$comment": "Hardware features the port has for a platform: 1 = yes, 0 = not yet (compiled out or ignored). zv902 (Goggles 3 fw 01.00.1600) has all of them; zv300 (Goggles N3 fw 01.00.0900): cp = the second core combines the antennas, dvr = the port's own recorder, off since DJI's is used as on the Goggles 3, gfsk = 2.4 GHz agent pins not verified yet, headband = two more antennas in the headband behind switches (the N3 has none: its pins are left alone and the HUD does not draw them).",
     "cp": { "zv902": 1, "zv300": 1 },
     "capture": { "zv902": 1, "zv300": 1 },
     "record": { "zv902": 1, "zv300": 1 },
-    "clock": { "zv902": 1, "zv300": 0 },
+    "clock": { "zv902": 1, "zv300": 1 },
     "gfsk": { "zv902": 1, "zv300": 0 },
     "headband": { "zv902": 1, "zv300": 0 },
     "dvr": { "zv902": 0, "zv300": 0 }
@@ -214,12 +214,13 @@
     "up_ms": 60000
   },
   "panel": {
-    "$comment": "The panel's timing as DJI's display driver takes it (view/screen.c, view/pace.h). words: kHz; pixels shown, sync from, sync to, all, skew; the same of the rows; flags. h and v: ours for NTSC, with blanking. blank: rows from the vertical sync to the first one shown. v_min, v_max, h_min: what is tried for the camera's rate. own_hz: what the panel does by itself. zv902: an OLED of 100 Hz. zv300: an LCD of 60 Hz, its words read on 01.00.0900 (2026-12-18); ours were never set there, so chase is 0: whole fields, the panel left alone.",
-    "chase": { "zv902": 1, "zv300": 0 },
-    "words": { "zv902": [237600, 1920, 2040, 2084, 3465, 0, 1080, 1128, 1130, 1144, 0, 0, 0], "zv300": [148500, 1920, 2110, 2112, 2200, 0, 1080, 1093, 1095, 1126, 0, 0, 0] },
+    "$comment": "The panel's timing as DJI's display driver takes it (view/screen.c, view/pace.h). words: kHz; pixels shown, sync from, sync to, all, skew; the same of the rows; flags. h and v: ours for NTSC, with blanking. blank: rows from the vertical sync to the first one shown. v_min, v_max, h_min: what is tried for the camera's rate. own_hz: what the panel does by itself. zv902: an OLED of 100 Hz. zv300: an LCD of 60 Hz, its words read on 01.00.0900 (2026-12-18). fixed = 1: its timing stays DJI's own, SELinux keeps our service from setting one (ioctl 0x4423 of /dev/dji_display, 2026-12-19); the camera's rate comes from the pixel clock alone (clock.base_ppm), so only 59.94 Hz is followed and PAL is shown in whole fields.",
+    "chase": { "zv902": 1, "zv300": 1 },
+    "words": { "zv902": [237600, 1920, 2040, 2084, 3465, 0, 1080, 1128, 1130, 1144, 0, 0, 0], "zv300": [148500, 1920, 2110, 2112, 2200, 0, 1080, 1092, 1094, 1125, 0, 0, 0] },
     "khz": { "zv902": 237600, "zv300": 148500 },
     "h": { "zv902": 3465, "zv300": 2200 },
-    "v": { "zv902": 1144, "zv300": 1126 },
+    "v": { "zv902": 1144, "zv300": 1125 },
+    "fixed": { "zv902": 0, "zv300": 1 },
     "blank": { "zv902": 16, "zv300": 33 },
     "h_min": { "zv902": 0, "zv300": 2180 },
     "v_min": { "zv902": 1112, "zv300": 1112 },
@@ -227,13 +228,14 @@
     "own_hz": { "zv902": 100, "zv300": 60 }
   },
   "clock": {
-    "$comment": "The panel's pixel clock (view/trim.c): media0_pll, a PLL with a 24-bit fraction, found through the device tree. Only its fraction is written, through /dev/mem, by no more than most_ppm either way: that is the range the picture's clock follows the camera in (view/pace.h). version is the kernel driver's name for this PLL's register layout (dji,clk-version); with another one, or without the mark that the kernel leaves the PLL's rate alone (fixed), nothing is written.",
+    "$comment": "The panel's pixel clock (view/trim.c): media0_pll, a PLL with a 24-bit fraction, found through the device tree. Only its fraction is written, through /dev/mem, by base_ppm, where the panel's own timing needs that for 59.94 Hz (zv300: 60 Hz / 1.001), and no more than most_ppm either way from there: that is the range the picture's clock follows the camera in (view/pace.h; wider on zv300, where no other timing can be chosen). version is the kernel driver's name for this PLL's register layout (dji,clk-version); with another one, or without the mark that the kernel leaves the PLL's rate alone (fixed), nothing is written.",
     "node": "/proc/device-tree/clocks/media0_pll",
     "reference": "/proc/device-tree/clocks/clk_tcxo/clock-frequency",
     "mem": "/dev/mem",
     "version": 32,
     "fixed": "dji,no-change-rate",
-    "most_ppm": 100
+    "base_ppm": { "zv902": 0, "zv300": -999 },
+    "most_ppm": { "zv902": 100, "zv300": 200 }
   },
 
   "paths": {

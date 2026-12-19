@@ -231,6 +231,11 @@ static void timing_open(void) {
         fprintf(stderr, "screen: unknown timing: %u kHz, %u of %u, %u of %u\n", w[0], w[1], w[T_H], w[6], w[T_V]);
         return;
     }
+    if (TG_PANEL_FIXED) {               /* it stays as it is: only the clock moves (trim.c) */
+        if (w[T_H] == NTSC[T_H] && w[T_V] == NTSC[T_V] && w[T_VSYNC] == NTSC[T_VSYNC]) { S.h = (int)w[T_H]; S.v = (int)w[T_V]; }
+        else fprintf(stderr, "screen: unknown timing: %u, %u of %u\n", w[T_H], w[T_VSYNC], w[T_V]);
+        return;
+    }
     /* near 59.94 Hz: DJI's, or ours from a run that was killed; 50 Hz with our blanking: ours. Else the panel's own */
     const double hz = NTSC[0] * 1e3 / ((double)w[T_H] * w[T_V]);
     if ((fabs(hz - 59.94) < 0.6 || fabs(hz - 50) < 0.5) && w[T_VSYNC] + TG_PANEL_BLANK == w[T_V]) { S.h = (int)w[T_H]; S.v = (int)w[T_V]; return; }
@@ -241,7 +246,7 @@ int screen_timing(int *h, int *v) { *h = S.h; *v = S.v; return S.h ? 0 : -1; }
 
 int screen_stop(int h, int v) {
     H.wait_sync(S.disp);
-    return H.output(S.disp, 0) || timing_set(h, v) ? -1 : 0;
+    return H.output(S.disp, 0) || (!TG_PANEL_FIXED && timing_set(h, v)) ? -1 : 0;
 }
 
 int screen_start(void) {
@@ -333,7 +338,7 @@ void screen_stats(screen_stats_t *s) {
 
 void screen_close(void) {
     if (S.disp) {
-        if (S.h && mode_set(S.mode)) fprintf(stderr, "screen: the panel keeps our timing\n");
+        if (S.h && !TG_PANEL_FIXED && mode_set(S.mode)) fprintf(stderr, "screen: the panel keeps our timing\n");
         if (S.plane >= 0) H.release_plane(S.disp, S.plane);
         H.display_close(S.dev, &S.disp);
     }

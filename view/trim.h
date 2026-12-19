@@ -5,8 +5,10 @@
 #include "../gen/tg_analog_contract.h"
 int  trim_open(void);           /* 0: the clock can be moved, and runs at its own rate; -1: not the PLL that is known, nothing to do;
                                  * -2: it is, and could not be reached. Nothing was touched then */
-void trim_set(double ppm);      /* faster by that much than its own rate; within TRIM_MOST */
+void trim_set(double ppm);      /* to follow: faster by that much than its own rate and TG_CLOCK_BASE_PPM; within TRIM_MOST */
+void trim_own(void);            /* its own rate, not following */
 void trim_close(void);          /* its own rate again */
 int  trim_back(void);           /* its own rate without having opened it, after a picture that did not end by itself: as trim_open */
 #define TRIM_MOST ((double)TG_CLOCK_MOST_PPM)
+#define TRIM_SPAN (TRIM_MOST + (TG_CLOCK_BASE_PPM < 0 ? -(TG_CLOCK_BASE_PPM) : TG_CLOCK_BASE_PPM))      /* the furthest from its own rate */
 #endif

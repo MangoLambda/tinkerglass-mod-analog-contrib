@@ -23,7 +23,7 @@
 #include <string.h>
 #include "../gen/tg_analog_contract.h"
 
-#define PACE_PIXELS  (TG_PANEL_KHZ / 1e3)       /* a us */
+#define PACE_PIXELS  (TG_PANEL_KHZ / 1e3 * (1 + TG_CLOCK_BASE_PPM * 1e-6))     /* a us, while the panel follows */
 #define PACE_ROWS    1080
 #define PACE_BLANK   TG_PANEL_BLANK                 /* rows from the vertical sync to the first one shown; seen on the panel: right to 0.1 ms */
 #define PACE_H       TG_PANEL_H               /* with blanking: 59.94 Hz */
@@ -117,6 +117,7 @@ static inline void pace_timing(const pace_t *p, int *h, int *v) {
     const double want = p->field * PACE_PIXELS * (1 + p->skew) * (p->lock ? 1 : 1 + p->warm + PACE_SLOWER);
     double best = 1e18;
     *h = PACE_H; *v = PACE_V;
+    if (TG_PANEL_FIXED) return;
     for (int i = PACE_V_MIN; i <= PACE_V_MAX; i++) {
         /* with a clock that follows, the rows' time counts: what the panel's differs by, the lower rows wait longer */
         for (double k = p->lock ? floor(want / i) : ceil(want / i), n = 0; n < (p->lock ? 2 : 1); n++, k++) {
@@ -131,6 +132,10 @@ static inline void pace_timing(const pace_t *p, int *h, int *v) {
 /* How much faster the clock must run for the panel, as it is set, to take as long as the camera's field */
 static inline double pace_fit(const pace_t *p) {
     return p->field > 0 ? ((double)p->h * p->v / PACE_PIXELS / (p->field * (1 + p->skew)) - 1) * 1e6 : 0;
+}
+/* A panel whose timing cannot be set: can the clock alone bring it to the camera's rate? */
+static inline int pace_reach(const pace_t *p) {
+    return !TG_PANEL_FIXED || fabs((double)PACE_H * PACE_V / PACE_PIXELS / (p->field * (1 + p->skew)) - 1) * 1e6 <= PACE_TRIM;
 }
 /* A look is done: the clock a little faster while the rows are further ahead than the aim. The third lowest of 30 fields
  * scatters by 0.3 ms from look to look (measured), the middle one by a third of that: it is the middle one that is
@@ -157,7 +162,7 @@ static inline double pace_clock(const pace_t *p) {
 static inline void pace_begin(pace_t *p) {
     p->now = 1e18;
     if (p->set || p->n || p->due) return;       /* the moments of one look, and `at`, belong to one timing */
-    if (p->field > 0) pace_timing(p, &p->h1, &p->v1); else p->h1 = 0;
+    if (p->field > 0 && pace_reach(p)) pace_timing(p, &p->h1, &p->v1); else p->h1 = 0;
 }
 static inline double pace_rows(pace_t *p, int row0, double t) {
     const double w = pace_wait(p, row0, t);

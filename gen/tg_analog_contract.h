@@ -190,6 +190,7 @@
 #define TG_PANEL_KHZ 237600
 #define TG_PANEL_H 3465
 #define TG_PANEL_V 1144
+#define TG_PANEL_FIXED 0
 #define TG_PANEL_BLANK 16
 #define TG_PANEL_H_MIN 0
 #define TG_PANEL_V_MIN 1112
@@ -201,6 +202,7 @@
 #define TG_CLOCK_MEM "/dev/mem"
 #define TG_CLOCK_VERSION 32
 #define TG_CLOCK_FIXED "dji,no-change-rate"
+#define TG_CLOCK_BASE_PPM 0
 #define TG_CLOCK_MOST_PPM 100
 
 #define TG_PATHS_VIEW_BIN "bin/analog_view"

@@ -100,6 +100,7 @@ static void pace_now(void) {
         screen_timing(&h0, &v0);
         const double after = fast ? SCREEN_START_FAST : h == h0 && v == v0 ? SCREEN_START : SCREEN_START_NEW, takes = h0 * (double)v0 / PACE_PIXELS + after;
         ok = screen_stop(h, v) == 0;
+        if (TG_PANEL_FIXED && ok) trim_set(G.p.clock);  /* the panel's own timing: the clock alone makes it the camera's rate */
         const double soon = (double)now_us() + 300 + takes, start = at + ceil((soon - at) / T) * T - takes;
         for (double d; (d = start - (double)now_us()) > 0;) if (d > 200) usleep((useconds_t)(d - 100));
         ok = screen_start() == 0 && ok;
@@ -116,7 +117,7 @@ static void pace_now(void) {
     G.on = ok; G.sets += (unsigned)tries;
     if (!ok) G.p.trim = G.p.clock = 0;
     pthread_mutex_unlock(&G.mu);
-    if (!ok) trim_set(0);               /* whole fields from now on: nothing moves the clock any more */
+    if (!ok) trim_own();                /* whole fields from now on: nothing moves the clock any more */
     fprintf(stderr, "panel: %dx%d, %.2f Hz, after %d tries, off by %.1f ms (at first %.1f), camera to slow down by %.1f ppm%s\n", h, v, 1e6 / T, tries, missed / 1e3, first / 1e3, warm * 1e6, ok ? "" : ", failed");
 }
 
@@ -978,7 +979,7 @@ int main(int argc, char **argv) {
     pace_init(&G.p, skew_now(&g_skew));
     G.p.lock = g_chase && trim_open() == 0;
     pace_window(&G.p, ((TG_SCREEN_H - g_height) / 2) & ~1, g_height);
-    if ((G.on = g_chase && screen_timing(&h, &v) == 0)) { G.p.h = h; G.p.v = v; }
+    if ((G.on = g_chase && screen_timing(&h, &v) == 0 && (!TG_PANEL_FIXED || G.p.lock))) { G.p.h = h; G.p.v = v; }
     if (pthread_create(&pa, NULL, pacer, NULL) != 0) goto out;
     pacing = 1;
     if (pthread_create(&th, NULL, scaler, NULL) != 0) goto out;

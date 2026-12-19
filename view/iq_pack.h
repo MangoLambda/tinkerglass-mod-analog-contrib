@@ -32,8 +32,9 @@
 #endif
 
 /* What the hook answers a ping with: which requests it knows. 0: those before the fields in a stream request (headband.h),
- * which it would take for a frame count. A reader that finds another number has the radio loaded anew */
-#define IQP_PROTO        1u
+ * which it would take for a frame count. 1: answers whose iqp_stats ends before `lat`. A reader that finds another number
+ * has the radio loaded anew */
+#define IQP_PROTO        3u
 
 #define IQP_MAGIC        0x31505149u   /* "IQP1" little-endian: start of every frame */
 #define IQP_FMT_PHASE8   1u
@@ -100,7 +101,13 @@ struct iqp_frame_hdr {
                                      three or four), IQP_FMT_IQ8X4, combined by the goggles */
 #define IQP_F_FAST_GAIN 0x100000u /* with IQP_F_HOLD: the hook follows the level itself (fastgain.h). Each frame's `shift`
                                      is then its samples' gain in dB + IQP_GAIN_ZERO, or 0 while the hook leaves the gain alone */
-#define IQP_F_CP_OFFLOAD 0x200000u /* with IQP_F_FOUR: run 4-antenna MRC on Sparrow2 CP core and send IQP_FMT_IQ8_MRC4 (4x less USB) */
+#define IQP_F_CP_OFFLOAD 0x200000u /* with IQP_F_FOUR: Sparrow2's CP core combines the four antennas and sends IQP_FMT_IQ8_MRC4, in frames of
+                                     IQP_SMALL_BYTES without a closing packet, so that they come to lie in a transfer that goes on: header,
+                                     prelude, IQP_SMALL_N samples, 28 bytes, then a word that is never 0 and arrives last. Requests are
+                                     for multiples of IQP_SMALL_URB / IQP_SMALL_BYTES frames. Status 0: CP does not answer */
+#define IQP_SMALL_BYTES 4096u
+#define IQP_SMALL_N     2016u
+#define IQP_SMALL_URB   32768u
 #define CMD_N3_GAIN 45u         /* Goggles N3: a0 = the gain in dB, kept and set at once */
 #define IQP_GAIN_ZERO   100
 #define IQP_GAIN_LEAST  16        /* below: a packing shift, from a hook of before this flag that is still in the radio.
@@ -122,7 +129,8 @@ struct iqp_stats {
     uint32_t samples;
     uint32_t lost;              /* samples skipped because the ring overran the reader */
     uint32_t ticks;             /* RTOS ticks from start to end */
-    uint32_t pack_cycles_lo;    /* core cycles spent in the packer (0 if the cycle counter is stuck) */
+    uint32_t pack_cycles_lo;    /* core cycles spent in the packer (0 if the cycle counter is stuck); for the CP stream
+                                   with its wait for a frame's second half, so no measure of the load there */
     uint32_t pack_cycles_hi;
     uint32_t cycles_per_tick;   /* core cycles in one RTOS tick */
     uint32_t ccr;               /* SCB CCR: bit 16 = D-cache enabled */
@@ -131,9 +139,10 @@ struct iqp_stats {
     uint32_t usb_cycles_hi;
     uint32_t paused;            /* samples not received because the receiver paused */
     uint32_t pauses;            /* how many pauses */
+    uint32_t lat[4];            /* a sent frame's last sample, written how long before its sending ended, in core cycles: sum, most,
+                                   least, count. The radio's own delay, from the ring to USB (CP stream only) */
 #if TG_CP_LAYOUT == 2            /* the Goggles N3's hook */
-    uint32_t cp_cycles_lo;      /* the CP's, combining */
-    uint32_t cp_cycles_hi;
+    uint32_t cp_most;           /* the CP's cycles for its longest piece since the last report */
     uint32_t align;             /* bit 0: every sample twice, then 4 bits each: the delay modes of the four antennas */
     uint32_t gain_again;        /* times the radio chip had lost the gain we set */
 #endif

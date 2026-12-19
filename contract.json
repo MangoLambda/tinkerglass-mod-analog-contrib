@@ -27,7 +27,7 @@
     "iq_dump_fallback": 1342308352
   },
   "symbols": {
-    "$comment": "The radio application firmware's Thumb-2 functions (bit 0 set), per platform, used by hook/hook.c. zv300 values from analog-n3 (N3 fw 01.00.0900).",
+    "$comment": "The radio application firmware's Thumb-2 functions (bit 0 set), per platform, used by hook/hook.c. zv300 values from analog-n3 (N3 fw 01.00.0900); dev_control and pkt_init (small pieces: a USB packet sent without a copy) read in both firmwares' own code, 2026-12-19).",
     "omc_init": { "zv902": 42533, "zv300": 165761 },
     "kal_task_create": { "zv902": 123857, "zv300": 144273 },
     "vtask_delay": { "zv902": 202761, "zv300": 239577 },
@@ -35,7 +35,9 @@
     "dev_find_name": { "zv902": 58129, "zv300": 58573 },
     "dev_open_id": { "zv902": 58221, "zv300": 58665 },
     "dev_read": { "zv902": 58265, "zv300": 58709 },
-    "dev_write": { "zv902": 58405, "zv300": 58849 }
+    "dev_write": { "zv902": 58405, "zv300": 58849 },
+    "dev_control": { "zv902": 58185, "zv300": 58629 },
+    "pkt_init": { "zv902": 138077, "zv300": 162175 }
   },
   "tune": {
     "$comment": "The L1C scan/tune words and where it reports what is tuned, per platform. layout 1 (zv902 Goggles 3): scan_bw/slot_a/slot_bw/slot_b/slot_b_bw are G3 SCAN_SLOT0_A, SLOT1_A, SLOT1_BW, SLOT0_B, SLOT1_B; cur_nf_shift 0 (channel in the low 16 bits of cur_nf); stock restored for digital O4. layout 2 (zv300 Goggles N3, values and layout from analog-n3, live on fw 01.00.0900): scan_bw = L1C_SCAN_BW (bandwidth in the high 16 bits), slot_a = SCAN_SLOT0, slot_bw = SCAN_SLOT1; tune writes two words ((slot_a & 0xffff) | nf<<16, (slot_bw & 0xffff0000) | nf); cur_nf_shift 16 (channel in the high 16 bits); restore sets the bandwidth to 5 and stock[1], stock[2]. slot_b and slot_b_bw are unused on zv300. open_* and hold_*: zv300's two words in L1C2's search, from OpenN3Display. open (movs r2, #2) keeps the receiver listening and is written by the loader; hold (beq 0x73029e34 -> b 0x73029e34) keeps the channel slot and is stock while tuning. zv902 has its own in 'search'. wide_default: 20 MHz (1) on zv902; 10 MHz (0) on zv300, where 20 MHz works on the goggles with all four antennas (2026-12-19) but has not been compared on a weak signal yet; only the search's slot 1 takes the bandwidth, slot 0 stays at 10 MHz. slot_ms_at = the search's count of milliseconds, from which it takes its slot (480 ms each); slot_now_at = the word with the slot it is on in bits 8-15 (read in the search's code, 2026-12-19).",
@@ -233,7 +235,7 @@
     "own_hz": { "zv902": 100, "zv300": 60 }
   },
   "clock": {
-    "$comment": "The panel's pixel clock (view/trim.c): media0_pll, a PLL with a 24-bit fraction, found through the device tree. Only its fraction is written, through /dev/mem, by base_ppm, where the panel's own timing needs that for 59.94 Hz (zv300: 60 Hz / 1.001), and no more than most_ppm either way from there: that is the range the picture's clock follows the camera in (view/pace.h; wider on zv300, where no other timing can be chosen). version is the kernel driver's name for this PLL's register layout (dji,clk-version); with another one, or without the mark that the kernel leaves the PLL's rate alone (fixed), nothing is written.",
+    "$comment": "The panel's pixel clock (view/trim.c): media0_pll, a PLL with a 24-bit fraction, found through the device tree. Only its fraction is written, through /dev/mem, by base_ppm, where the panel's own timing needs that for 59.94 Hz (zv300: 60 Hz / 1.001), and no more than most_ppm either way from there: that is the range the picture's clock follows the camera in (view/pace.h). version is the kernel driver's name for this PLL's register layout (dji,clk-version); with another one, or without the mark that the kernel leaves the PLL's rate alone (fixed), nothing is written.",
     "node": "/proc/device-tree/clocks/media0_pll",
     "reference": "/proc/device-tree/clocks/clk_tcxo/clock-frequency",
     "mem": "/dev/mem",
@@ -241,7 +243,7 @@
     "fixed": "dji,no-change-rate",
     "base_ppm": { "zv902": 0, "zv300": -999 },
     "pal_base_ppm": { "zv902": 0, "zv300": -21 },
-    "most_ppm": { "zv902": 100, "zv300": 200 }
+    "most_ppm": 250
   },
 
   "paths": {

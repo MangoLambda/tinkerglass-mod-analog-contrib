@@ -139,8 +139,8 @@ The measurements in the other chapters are the Goggles 3's.
   transmitter's antenna and check the link before take-off.
 
 On one Goggles N3 with one NTSC transmitter (2026-12-19): in flight at 10 MHz (one stream of 23 minutes) and at 20 MHz (some
-minutes), no restart of the radio, no sample lost. Not validated: PAL with a camera, recordings in this version,
-O4 with an aircraft after analog, a comparison of 10 and 20 MHz on a weak signal, another N3.
+minutes), no restart of the radio, no sample lost; recordings, and going between O4 with an aircraft and analog. Not validated:
+PAL with a camera, a comparison of 10 and 20 MHz on a weak signal, another N3.
 
 ## How it works
 

@@ -290,6 +290,8 @@ static void n3_hold(uint32_t on)
 }
 static uint32_t n3_held(void) { return REG32(TG_TUNE_HOLD_AT) == TG_TUNE_HOLD_OURS; }
 static uint32_t n3_beside(uint32_t nf) { return is_valid_nf(nf + 1u) ? nf + 1u : nf - 1u; }
+static uint32_t g_n3_nf;        /* the channel the goggles asked for: after a tune that failed the radio may be on the one beside it */
+static uint32_t n3_wanted(void) { return is_valid_nf(g_n3_nf) ? g_n3_nf : tune_cur_nf(); }
 #endif
 
 COLD static uint32_t set_bw_code(uint32_t bw)
@@ -1222,7 +1224,7 @@ COLD static uint32_t pk_ring_len(uint32_t flags)
  * not go there nothing is changed, and the stream does not begin (n3_clean). */
 COLD static void n3_bandwidth(uint32_t bw)
 {
-    const uint32_t nf = tune_cur_nf();
+    const uint32_t nf = n3_wanted();
     if (n3_slot_bw(REG32(TUNE_SCAN_BW), 1u) == bw || !is_valid_nf(nf)) return;
     n3_hold(0u);
     for (uint32_t ms = 0; ((REG32(TG_TUNE_SLOT_NOW_AT) >> 8) & 0xffu) != 0u; ms++) {
@@ -1232,7 +1234,7 @@ COLD static void n3_bandwidth(uint32_t bw)
     }
     VTASK_DELAY(35);
     (void)set_bw_code(bw);
-    (void)tune_5g_sync(nf, NULL);
+    (void)tune_5g_sync(nf, NULL);       /* n3_clean looks whether it got there */
 }
 #endif
 
@@ -1363,6 +1365,7 @@ static int rf_gain_kept(void)
     return 1;
 }
 
+/* db on all antennas. A bus that does not answer is asked three times: the goggles take the gain for set */
 COLD static void n3_gain_begin(int32_t db)
 {
     int32_t k = (FG_DB0 - db) / FG_STEP_DB;
@@ -1375,7 +1378,11 @@ COLD static void n3_gain_begin(int32_t db)
     fastgain_init(&g_fg.g, k > top ? top - k : 0, (int32_t)FG_STEPS - 1 - k);
     g_fg.in = g_fg.db;
     g_fg.left = (int32_t)PK_RING_LEN;
-    rf_gain_set();
+    for (uint32_t n = 0; n < 3u; n++) {
+        g_fg.failed = 0u;
+        rf_gain_set();
+        if (!g_fg.failed) return;
+    }
 }
 
 /* The goggles set the gain: their own control, and the search. Without a stream it is only kept: the L1 core uses the bus
@@ -1583,19 +1590,18 @@ static uint32_t usb_pool_widen_n3(void *dev)
 }
 
 /* Detect 16 B/sample half-updated 2-ant DMA beats ([A[k],B[k-1]], [A[k],B[k]]) vs clean 8 B/sample
- * beats ([A[k],B[k]]): same phase-invariant test as analog-n3 detect_dual_dup2. */
+ * beats ([A[k],B[k]]): same phase-invariant test as analog-n3 detect_dual_dup2. 2: the ring does not fill, nothing to look at. */
 COLD static uint32_t pk_probe_dup2(uint32_t base)
 {
     VTASK_DELAY(2);     /* let the 0x0c mux latch before probing the ring */
-    uint32_t wr = REG32(base + 0x5cu);
-    if (wr < PK_RING_BASE || wr >= PK_RING_BASE + PK_RING_LEN) return 0u;
-    uint32_t off = (wr - PK_RING_BASE) & ~31u;
-    for (uint32_t i = 0; i < 200u && off < 4096u; i++) {
-        VTASK_DELAY(1);
-        wr = REG32(base + 0x5cu);
-        if (wr >= PK_RING_BASE && wr < PK_RING_BASE + PK_RING_LEN) off = (wr - PK_RING_BASE) & ~31u;
+    uint32_t off = 0u;
+    for (uint32_t i = 0; off < 4096u; i++) {
+        if (i) VTASK_DELAY(1);
+        if (i > 200u) return 2u;
+        const uint32_t at = REG32(base + 0x5cu) - PK_RING_BASE;
+        if (at < PK_RING_LEN) off = at & ~31u;
     }
-    const uint32_t probe_off = (off >= 4096u) ? ((off - 4096u) & ~31u) : 0u;
+    const uint32_t probe_off = off - 4096u;
     const volatile uint32_t *p = (const volatile uint32_t *)(uintptr_t)(PK_RING_BASE + probe_off);
     uint32_t eq_e = 0u, eq_o = 0u, b_nz = 0u;
     for (uint32_t k = 0u; k < 32u; k++) {
@@ -1611,11 +1617,11 @@ COLD static uint32_t pk_probe_dup2(uint32_t base)
 
 #if PK_N3
 static uint32_t g_pk_dup2;      /* 1: the ring has every sample twice, as the antennas' delays differ (pk_cal_align); 2: no good start (n3_clean) */
-/* A start on a held channel, with the bandwidth, whose samples all come once; 0: not in three tries. The samples keep what the
+/* A start on the channel asked for, held, with the bandwidth, whose samples all come once; 0: not in three tries. The samples keep what the
  * window has, so each try takes a new one, by way of the channel beside it */
 COLD static int n3_clean(uint32_t base, uint32_t ant_mask, uint32_t flags)
 {
-    const uint32_t bw = (flags >> 8) & 15u, nf = tune_cur_nf();
+    const uint32_t bw = (flags >> 8) & 15u, nf = n3_wanted();
     for (uint32_t k = 0u; k < 3u; k++) {
         if (k) {
             if (is_valid_nf(nf) && tune_5g_sync(n3_beside(nf), NULL) == n3_beside(nf)) (void)tune_5g_sync(nf, NULL);
@@ -2361,6 +2367,9 @@ COLD static void odji_sdr_task(void *arg)
                 break;
             }
             uint32_t ms = 0u;
+#if TUNE_LAYOUT == 2
+            g_n3_nf = nf;
+#endif
             uint32_t cur = tune_5g_sync(nf, &ms);
             uint32_t res[2] = { cur, ms };
             send_rsp(opened, CMD_TUNE_5G, (cur == nf) ? 0u : 0xe0000003u, res, sizeof(res));

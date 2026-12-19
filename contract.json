@@ -37,7 +37,9 @@
     "dev_read": { "zv902": 58265, "zv300": 58709 },
     "dev_write": { "zv902": 58405, "zv300": 58849 },
     "dev_control": { "zv902": 58185, "zv300": 58629 },
-    "pkt_init": { "zv902": 138077, "zv300": 162175 }
+    "pkt_init": { "zv902": 138077, "zv300": 162175 },
+    "pool_get": { "zv902": 0, "zv300": 162271 },
+    "pool_put": { "zv902": 0, "zv300": 162479 }
   },
   "tune": {
     "$comment": "The L1C scan/tune words and where it reports what is tuned, per platform. layout 1 (zv902 Goggles 3): scan_bw/slot_a/slot_bw/slot_b/slot_b_bw are G3 SCAN_SLOT0_A, SLOT1_A, SLOT1_BW, SLOT0_B, SLOT1_B; cur_nf_shift 0 (channel in the low 16 bits of cur_nf); stock restored for digital O4. layout 2 (zv300 Goggles N3, values and layout from analog-n3, live on fw 01.00.0900): scan_bw = L1C_SCAN_BW (bandwidth in the high 16 bits), slot_a = SCAN_SLOT0, slot_bw = SCAN_SLOT1; tune writes two words ((slot_a & 0xffff) | nf<<16, (slot_bw & 0xffff0000) | nf); cur_nf_shift 16 (channel in the high 16 bits); restore sets the bandwidth to 5 and stock[1], stock[2]. slot_b and slot_b_bw are unused on zv300. open_* and hold_*: zv300's two words in L1C2's search, from OpenN3Display. open (movs r2, #2) keeps the receiver listening and is written by the loader; hold (beq 0x73029e34 -> b 0x73029e34) keeps the channel slot and is stock while tuning. zv902 has its own in 'search'. wide_default: 1 = 20 MHz without a setting, as mod.json shows it (zv300: flown on 2026-12-19). zv300: only the search's slot 1 takes the bandwidth, slot 0 stays at 10 MHz. slot_ms_at = the search's count of milliseconds, from which it takes its slot (480 ms each); slot_now_at = the word with the slot it is on in bits 8-15 (read in the search's code, 2026-12-19).",
@@ -61,7 +63,7 @@
     "stock": { "zv902": [264704, 139853825, 5, 264704, 329814], "zv300": [0, 167772672, 67670, 0, 0] }
   },
   "search": {
-    "$comment": "The O4 search's hold word and receiver-count code words (Goggles 3 only): hold 1 on zv902. Goggles N3 holds the search with the zero-seize stub instead (analog-n3, from OpenN3Display); hold 0: none of these addresses are touched on zv300.",
+    "$comment": "The O4 search's hold word and receiver-count code words (Goggles 3 only): hold 1 on zv902. hold 0: none of these addresses are touched on zv300, whose search is held by tune.hold_at.",
     "hold": { "zv902": 1, "zv300": 0 },
     "br": { "zv902": 1929553552, "zv300": 0 },
     "stock": { "zv902": 3760709958, "zv300": 0 },
@@ -72,7 +74,6 @@
   },
   "cal": {
     "$comment": "L1C start-up calibration tables, group 2 (5.8 GHz): mode_g2 and result_g2 are antenna 0's; mode words step 0x1c (byte 2 receive mode, +0x04.. taps), result copies step 0x24 (+0x90 mode, +0x94.. taps, +0xb0 valid). quick_dc: one word of the radio's program, changed in its RAM before it starts (view/load.c). It copies the switch of the quick DC correction from these tables into the receivers' descriptors (bit 29 of +0x1c); ours always clears it. zv300 ignores the tables' own switch, which is enough on zv902 (view/radio.c): with the quick correction on, the receiver's offset is set anew every ms and left out for its first 32 samples (measured 2026-12-19). layout 1 = zv902 (Goggles 3, from the hook and view/radio.c); layout 2 = zv300 (Goggles N3, from analog-n3: mode_g2 0x731d1b24 + 2*0x70, result_g2 0x73195a90 + 2*0x120).",
-    "layout": { "zv902": 1, "zv300": 2 },
     "mode_g2": { "zv902": 1897983024, "zv300": 1931287556 },
     "result_g2": { "zv902": 1931037488, "zv300": 1931042000 },
     "quick_dc_at": { "zv902": 0, "zv300": 1895912136 },
@@ -80,20 +81,16 @@
     "quick_dc_ours": { "zv902": 0, "zv300": 1935537007 }
   },
   "ring": {
-    "$comment": "The receive ring and frame buffer in SHARERAM: base, ms = ring length in 122880-byte subframes (6 at 0x732f0000, measured quiet at 20 MHz on the Goggles 3; on the N3 the stock radio wrote 0x73200000..0x73277fff only, at 10 and 20 MHz, with and without the seize flag, 2026-12-19). mpu_srd/mpu_rasr are MPU region 13 (2 MiB at 0x73200000): subregion disable mask and RASR, 0x732c0000..0x733bffff cached (SRD 0x87).",
+    "$comment": "The receive ring and frame buffer in SHARERAM: base, ms = ring length in 122880-byte subframes (6 at 0x732f0000, measured quiet at 20 MHz on the Goggles 3; on the N3 the stock radio wrote 0x73200000..0x73277fff only, at 10 and 20 MHz, with and without the seize flag, 2026-12-19). mpu_rasr: MPU region 13 (2 MiB at 0x73200000), 0x732c0000..0x733bffff cached (subregion mask 0x87).",
     "base": { "zv902": 1932460032, "zv300": 1932460032 },
     "ms": { "zv902": 6, "zv300": 6 },
     "out": { "zv902": 1933197312, "zv300": 1933197312 },
-    "mpu_srd": { "zv902": 135, "zv300": 135 },
     "mpu_rasr": { "zv902": 319522601, "zv300": 319522601 }
   },
   "cp": {
     "$comment": "Where the combining hook of the radio's second core goes, per platform (hook/cp_offload.h, hook/cp_hook.c, view/load.c). layout 1 = zv902 Goggles 3: four antennas of 8 bits (hook/cp_mrc4.h), one-word idle patch. layout 2 = zv300 Goggles N3: the same, but the idle loop is 2-byte aligned, so its patch takes two words (addresses from OpenN3Display). Unknown or unused values are 0.",
     "layout": { "zv902": 1, "zv300": 2 },
     "hook_load_global": { "zv902": 1879500032, "zv300": 1879500032 },
-    "hook_max": { "zv902": 6912, "zv300": 6912 },
-    "out_addr": { "zv902": 1629421568, "zv300": 1629421568 },
-    "bss_addr": { "zv902": 1629478912, "zv300": 1629478912 },
     "ctrl_addr": { "zv902": 1629483008, "zv300": 1629483008 },
     "idle_at": { "zv902": 1879064856, "zv300": 1879063492 },
     "idle_orig": { "zv902": 3892166448, "zv300": 3207659307 },
@@ -129,11 +126,11 @@
   },
   "ants": {
     "$comment": "The receiver chains: mask = dump engine antenna bits (zv300: stock runs 2 and 3 only, the words of four turn on the others), count, all = settings combine value for the most antennas (2: all four combined), default = combine default, meters = 1 when the hook can pick the best antenna from the receivers' tick and power counters, hud_swap = 1 when in each pair of bits (0 1, 2 3) the right antenna comes first: the HUD and its icon have the left one first (zv300: bit 3 is the left one outside, 2 the right one, 1 the left one inside, 0 the right one; covered by hand one by one, 2026-12-19).",
-    "mask": { "zv902": 15, "zv300": 15 },
-    "count": { "zv902": 4, "zv300": 4 },
-    "all": { "zv902": 2, "zv300": 2 },
-    "default": { "zv902": 2, "zv300": 2 },
-    "meters": { "zv902": 1, "zv300": 1 },
+    "mask": 15,
+    "count": 4,
+    "all": 2,
+    "default": 2,
+    "meters": 1,
     "hud_swap": { "zv902": 0, "zv300": 1 }
   },
   "load": {
@@ -164,20 +161,17 @@
   "caps": {
     "$comment": "Hardware features the port has for a platform: 1 = yes, 0 = not yet (compiled out or ignored). zv902 (Goggles 3 fw 01.00.1600) has all of them; zv300 (Goggles N3 fw 01.00.0900): cp = the second core combines the antennas, gfsk = 2.4 GHz agent pins not verified yet, headband = two more antennas in the headband behind switches (the N3 has none: its pins are left alone and the HUD does not draw them).",
     "cp": { "zv902": 1, "zv300": 1 },
-    "capture": { "zv902": 1, "zv300": 1 },
-    "record": { "zv902": 1, "zv300": 1 },
-    "clock": { "zv902": 1, "zv300": 1 },
     "gfsk": { "zv902": 1, "zv300": 0 },
     "headband": { "zv902": 1, "zv300": 0 }
   },
   "seize": {
-    "$comment": "The Goggles N3 zero-seize gate (design and stub words from OpenN3Display via analog-n3): a 48-byte stub at 0x73068000 in L1C2 RAM hooks the final IPC send (bl at 0x73052e1e, two words at 0x73052e1c/0x73052e20) and always forwards; when the uncached L1C DTCM flag (AP view 0x7124fff0) is 1 it also zeroes byte [r0+0x17] of the 0xc44b decode request, which stops the stock 6 ms receiver seizes, and it points the stock RXDFE DMA pointers at 0x73200000. Flag 0 during boot, tune and digital restore (stock pass-through). verify_word is the stock word at hook_at that is checked before patching; hook_ours are the two patched words. zv902: none (0).",
+    "$comment": "The Goggles N3 zero-seize gate (design and stub words from OpenN3Display via analog-n3): a 48-byte stub at 0x73068000 in L1C2 RAM hooks the final IPC send (bl at 0x73052e1e, two words at 0x73052e1c/0x73052e20) and always forwards; when the uncached L1C DTCM flag (AP view 0x7124fff0) is 1 it also zeroes byte [r0+0x17] of the 0xc44b decode request, which stops the stock 6 ms receiver seizes, and it points the stock RXDFE DMA pointers at 0x73200000. Flag 0 during boot, tune and digital restore (stock pass-through). hook_stock: the two words at hook_at, checked before they are patched; hook_ours: what they become. zv902: none (0).",
     "enable": { "zv902": 0, "zv300": 1 },
     "flag": { "zv902": 0, "zv300": 1898250224 },
     "stub_at": { "zv902": 0, "zv300": 1929805824 },
     "stub_words": { "zv902": [], "zv300": [3223648479, 268499164, 2307043673, 1129050700, 3506848410, 1975656960, 1640122884, 1648517634, 4159922818, 3204496873, 537198576, 1931476992] },
     "hook_at": { "zv902": 0, "zv300": 1929719324 },
-    "hook_stock": { "zv902": [], "zv300": [4027074080] },
+    "hook_stock": { "zv902": [], "zv300": [4027074080, 2954231531] },
     "hook_ours": { "zv902": [], "zv300": [4027926048, 2954229999] }
   },
   "record": {
@@ -215,8 +209,7 @@
     "up_ms": 60000
   },
   "panel": {
-    "$comment": "The panel's timing as DJI's display driver takes it (view/screen.c, view/pace.h). words: kHz; pixels shown, sync from, sync to, all, skew; the same of the rows; flags. h and v: ours for NTSC, with blanking. blank: rows from the vertical sync to the first one shown. v_min, v_max, h_min: what is tried for the camera's rate. own_hz: what the panel does by itself. zv902: an OLED of 100 Hz. zv300: an LCD of 60 Hz, its words read on 01.00.0900 (2026-12-18). fixed = 1: its timing stays DJI's own, SELinux keeps our service from setting one (ioctl 0x4423 of /dev/dji_display, 2026-12-19); the camera's rate comes from the pixel clock alone (clock.base_ppm), so only rates near one of its modes are followed: own_mode with the clock at base_ppm for NTSC, and for PAL pal_mode, DJI's own 50 Hz for this panel (display_frame_rate_map.json; its words read back on the goggles, 2026-12-19) at pal_base_ppm. zv902 sets timings of its own and does not use the pal_ numbers.",
-    "chase": { "zv902": 1, "zv300": 1 },
+    "$comment": "The panel's timing as DJI's display driver takes it (view/screen.c, view/pace.h). words: kHz; pixels shown, sync from, sync to, all, skew; the same of the rows; flags. h and v: ours for NTSC, with blanking. blank: rows from the vertical sync to the first one shown. v_min, v_max, h_min: what is tried for the camera's rate. zv902: an OLED of 100 Hz. zv300: an LCD of 60 Hz, its words read on 01.00.0900 (2026-12-18). fixed = 1: its timing stays DJI's own, SELinux keeps our service from setting one (ioctl 0x4423 of /dev/dji_display, 2026-12-19); the camera's rate comes from the pixel clock alone (clock.base_ppm), so only rates near one of its modes are followed: own_mode with the clock at base_ppm for NTSC, and for PAL pal_mode, DJI's own 50 Hz for this panel (display_frame_rate_map.json; its words read back on the goggles, 2026-12-19) at pal_base_ppm. zv902 sets timings of its own and does not use the pal_ numbers.",
     "words": { "zv902": [237600, 1920, 2040, 2084, 3465, 0, 1080, 1128, 1130, 1144, 0, 0, 0], "zv300": [148500, 1920, 2110, 2112, 2200, 0, 1080, 1092, 1094, 1125, 0, 0, 0] },
     "khz": { "zv902": 237600, "zv300": 148500 },
     "h": { "zv902": 3465, "zv300": 2200 },
@@ -231,8 +224,7 @@
     "blank": { "zv902": 16, "zv300": 33 },
     "h_min": { "zv902": 0, "zv300": 2180 },
     "v_min": { "zv902": 1112, "zv300": 1112 },
-    "v_max": { "zv902": 1320, "zv300": 1200 },
-    "own_hz": { "zv902": 100, "zv300": 60 }
+    "v_max": { "zv902": 1320, "zv300": 1200 }
   },
   "clock": {
     "$comment": "The panel's pixel clock (view/trim.c): media0_pll, a PLL with a 24-bit fraction, found through the device tree. Only its fraction is written, through /dev/mem, by base_ppm, where the panel's own timing needs that for 59.94 Hz (zv300: 60 Hz / 1.001), and no more than most_ppm either way from there: that is the range the picture's clock follows the camera in (view/pace.h). version is the kernel driver's name for this PLL's register layout (dji,clk-version); with another one, or without the mark that the kernel leaves the PLL's rate alone (fixed), nothing is written.",

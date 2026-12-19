@@ -170,7 +170,7 @@ static void map_shareram_mpu_r12(void)
     /* The N3 zero-seize gate flag (L1C DTCM alias at 0x7124fff0) must be uncached: map its 4 KiB
      * page through region R14 normal non-cacheable, or a cached write/eviction hides it from L1C. */
     REG32(MPU_RNR)  = 14u;
-    REG32(MPU_RBAR) = 0x7124f000u | 0x10u | 14u;
+    REG32(MPU_RBAR) = (TG_SEIZE_FLAG & ~0xfffu) | 0x10u | 14u;
     REG32(MPU_RASR) = 0x13080017u;      /* XN, AP full, non-cacheable, 4 KiB (SIZE 11), EN */
 #endif
     __asm__ volatile("dsb sy\n\tisb sy\n\t" ::: "memory");
@@ -222,7 +222,7 @@ static int code_swap(uint32_t addr, uint32_t from, uint32_t to)
     return 1;
 }
 #else
-/* Goggles N3: the search is held with the zero-seize stub instead (analog-n3), not with these words */
+/* Goggles N3: tune_5g_sync holds the search itself (n3_hold) */
 static void search_release(void) {}
 COLD static void search_hold(uint32_t wait_ms) { (void)wait_ms; }
 #endif
@@ -288,6 +288,8 @@ static void n3_hold(uint32_t on)
     if (REG32(TG_TUNE_HOLD_AT) == from) REG32(TG_TUNE_HOLD_AT) = to;
     __asm__ volatile("dsb sy\n\t" ::: "memory");
 }
+static uint32_t n3_held(void) { return REG32(TG_TUNE_HOLD_AT) == TG_TUNE_HOLD_OURS; }
+static uint32_t n3_beside(uint32_t nf) { return is_valid_nf(nf + 1u) ? nf + 1u : nf - 1u; }
 #endif
 
 COLD static uint32_t set_bw_code(uint32_t bw)
@@ -340,8 +342,8 @@ COLD static uint32_t tune_5g_sync(uint32_t nf, uint32_t *out_ms)
 #if TUNE_LAYOUT == 2
     if (tune_cur_nf() == nf) {
         /* there already: no change to hold after. Held, all is well; else by way of the channel next to it */
-        if (REG32(TG_TUNE_HOLD_AT) == TG_TUNE_HOLD_OURS) { if (out_ms) *out_ms = 0u; return nf; }
-        (void)tune_5g_sync(is_valid_nf(nf + 1u) ? nf + 1u : nf - 1u, NULL);
+        if (n3_held()) { if (out_ms) *out_ms = 0u; return nf; }
+        if (tune_5g_sync(n3_beside(nf), NULL) != n3_beside(nf)) { if (out_ms) *out_ms = 0u; return 0u; }
     }
     pk_cal_align();         /* align 5.8 GHz path modes to 2 */
     n3_hold(0u);            /* the search is what carries out a tune */
@@ -1215,22 +1217,22 @@ COLD static uint32_t pk_ring_len(uint32_t flags)
 }
 
 #if TUNE_LAYOUT == 2
-/* Only slot 1 gets a bandwidth, and the search may be held on slot 0, so 20 MHz takes a tune. The byte changes while the
- * search is on slot 0: OpenN3Display saw the L1 core stop in one of 3 to 5 changes under an open slot. Back to 10 MHz as
- * after every load, under the hold. */
+/* Only slot 1 gets a bandwidth, and the search may be held on slot 0, so another one takes a tune. The byte changes while the
+ * search is on slot 0: OpenN3Display saw the L1 core stop in one of 3 to 5 changes under an open slot. Where the search does
+ * not go there nothing is changed, and the stream does not begin (n3_clean). */
 COLD static void n3_bandwidth(uint32_t bw)
 {
     const uint32_t nf = tune_cur_nf();
-    if (bw == 5u && n3_slot_bw(REG32(TUNE_SCAN_BW), 1u) != 5u && is_valid_nf(nf)) {
-        n3_hold(0u);
-        for (uint32_t ms = 0; ms < 600u && ((REG32(TG_TUNE_SLOT_NOW_AT) >> 8) & 0xffu) != 0u; ms++) {
-            if (ms % 40u == 0u) REG32(TG_TUNE_SLOT_MS_AT) = 0u;
-            VTASK_DELAY(1);
-        }
-        VTASK_DELAY(35);
-        (void)set_bw_code(bw);
-        (void)tune_5g_sync(nf, NULL);
-    } else (void)set_bw_code(bw);
+    if (n3_slot_bw(REG32(TUNE_SCAN_BW), 1u) == bw || !is_valid_nf(nf)) return;
+    n3_hold(0u);
+    for (uint32_t ms = 0; ((REG32(TG_TUNE_SLOT_NOW_AT) >> 8) & 0xffu) != 0u; ms++) {
+        if (ms == 600u) return;
+        if (ms % 40u == 0u) REG32(TG_TUNE_SLOT_MS_AT) = 0u;
+        VTASK_DELAY(1);
+    }
+    VTASK_DELAY(35);
+    (void)set_bw_code(bw);
+    (void)tune_5g_sync(nf, NULL);
 }
 #endif
 
@@ -1334,9 +1336,9 @@ COLD static void rf_gain_set(void)
 }
 
 #if TG_GAIN_LAYOUT == 2
-/* Goggles N3: the L1 core's words about its window are not known, so the gain is ours from the stream's start. Both antennas
- * are on the first chip, with the Goggles 3's registers and gain table (all 44 steps measured 2026-12-18: 2 dB each on
- * average, none backwards, both antennas' noise equal at one step; read back right every time). */
+/* Goggles N3: the L1 core's words about its window are not known, so the gain is ours from the stream's start. The registers
+ * and the gain table are the Goggles 3's (all 44 steps measured with two antennas, 2026-12-18: 2 dB each on average, none
+ * backwards, both antennas' noise equal at one step; read back right every time). */
 static const uint8_t n3_gain_table[FG_STEPS] = TG_GAIN_TABLE;
 static int32_t g_n3_db;         /* what the goggles asked for */
 static uint32_t g_n3_again;     /* times the chip had lost our gain */
@@ -1345,6 +1347,7 @@ static uint32_t rf_read(uint32_t i, uint32_t reg)       /* reg << 8, as the gain
 {
     const uint32_t bus = RF_BUS(i);
     REG32(bus + TG_GAIN_RF_BUS_MODE) = TG_GAIN_RF_BUS_READS;
+    REG32(bus + RF_BUS_ACK) = 4u;       /* as in rf_write */
     REG32(bus + RF_BUS_WORD) = 0x8000u | reg;
     REG32(bus + RF_BUS_GO) = (((0x52100000u + 0x1000u * RF_CHIP(i)) >> 8) << 1) | 1u;
     for (uint32_t k = 0; k < 2000u && !(REG32(bus + RF_BUS_DONE) & 4u); k++) { }
@@ -1355,9 +1358,8 @@ static uint32_t rf_read(uint32_t i, uint32_t reg)       /* reg << 8, as the gain
 
 static int rf_gain_kept(void)
 {
-    if (!rf_write(0u, 0x7c00u)) return 0;
     for (uint32_t i = 0; i < (uint32_t)TG_ANTS_COUNT; i++)
-        if (rf_read(i, RF_GAIN_REG(i)) != g_fg.table[(int32_t)g_fg.at[i] + g_fg.g.d]) return 0;
+        if ((!(i & 1u) && !rf_write(i, 0x7c00u)) || rf_read(i, RF_GAIN_REG(i)) != g_fg.table[(int32_t)g_fg.at[i] + g_fg.g.d]) return 0;
     return 1;
 }
 
@@ -1381,7 +1383,7 @@ COLD static void n3_gain_begin(int32_t db)
 COLD static uint32_t n3_gain_ask(int32_t db)
 {
     g_n3_db = db;
-    if (!g_pk_armed) return 0u;
+    if (!g_pk_armed || !n3_held()) return 0u;
     g_fg.on = g_fg.failed = 0u;
     n3_gain_begin(db);
     return g_fg.failed;
@@ -1396,7 +1398,7 @@ COLD static void fg_look(uint32_t fast, uint32_t resumed)
         g_fg.on = fast && !g_fg.failed;
         return;
     }
-    if (g_fg.failed || rf_gain_kept()) return;
+    if (g_fg.failed || !n3_held() || rf_gain_kept()) return;
     g_n3_again++;
     g_fg.left = (int32_t)PK_RING_LEN;
     rf_gain_set();
@@ -1553,11 +1555,10 @@ COLD static void pk_lat(uint32_t e)
 #define PK_SPINS 4u             /* short waits for one frame, then a tick: the writer may have stopped */
 
 #if TG_CP_LAYOUT == 2
-/* N3 USB bulk IN pool widening (verified N3 01.00.0900 addresses: f_bulk write @0xb138 uses
- * pool_get 0x279df / pool_put 0x27aaf; dev+0x98 is the pool base). Stock requests hold 2 KiB;
+/* N3 USB bulk IN pool widening (read in f_bulk's write on 01.00.0900: its pool calls; dev+0x98 is the pool base). Stock requests hold 2 KiB;
  * up to 4 of them get buffers in hook .bss that take a whole frame. */
-#define USB_POOL_GET_N3 ((void *(*)(void *, uint32_t))0x000279dfu)
-#define USB_POOL_PUT_N3 ((void (*)(void *))0x00027aafu)
+#define USB_POOL_GET_N3 ((void *(*)(void *, uint32_t))TG_SYMBOLS_POOL_GET)
+#define USB_POOL_PUT_N3 ((void (*)(void *))TG_SYMBOLS_POOL_PUT)
 #define USB_N3_BIG_N    4u
 #define USB_N3_BIG_SZ   16384u
 static uint8_t g_n3_tx_big[USB_N3_BIG_N][USB_N3_BIG_SZ] __attribute__((aligned(32)));
@@ -1609,15 +1610,22 @@ COLD static uint32_t pk_probe_dup2(uint32_t base)
 #endif
 
 #if PK_N3
-static uint32_t g_pk_dup2;      /* the ring has every sample twice: the antennas' delays differ (pk_cal_align) */
-/* A start whose samples all come once; 0: not in four tries */
+static uint32_t g_pk_dup2;      /* 1: the ring has every sample twice, as the antennas' delays differ (pk_cal_align); 2: no good start (n3_clean) */
+/* A start on a held channel, with the bandwidth, whose samples all come once; 0: not in three tries. The samples keep what the
+ * window has, so each try takes a new one, by way of the channel beside it */
 COLD static int n3_clean(uint32_t base, uint32_t ant_mask, uint32_t flags)
 {
-    for (uint32_t k = 0u; (g_pk_dup2 = pk_probe_dup2(base)) != 0u; k++) {
-        if (k == 3u) return 0;
-        pk_start(base, ant_mask, flags);
+    const uint32_t bw = (flags >> 8) & 15u, nf = tune_cur_nf();
+    for (uint32_t k = 0u; k < 3u; k++) {
+        if (k) {
+            if (is_valid_nf(nf) && tune_5g_sync(n3_beside(nf), NULL) == n3_beside(nf)) (void)tune_5g_sync(nf, NULL);
+            pk_start(base, ant_mask, flags);
+        }
+        g_pk_dup2 = pk_probe_dup2(base);
+        if (!g_pk_dup2 && n3_held() && tune_cur_nf() == nf && ((bw != 4u && bw != 5u) || n3_slot_bw(REG32(TUNE_SCAN_BW), 1u) == bw)) return 1;
     }
-    return 1;
+    g_pk_dup2 |= 2u;
+    return 0;
 }
 
 COLD static void st_n3(struct iqp_stats *st)

@@ -345,12 +345,7 @@ static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t c
     for (size_t i = 0; i < sizeof STAGE / sizeof *STAGE; i++) if (stopped() || fb_file(fd, STAGE[i].part, STAGE[i].file) < 0) goto out;
     uint32_t start = 0;
     int known = word_at(tty, START_SLOT, &start) == 0 && start == START_WORD;
-    for (size_t i = 0; known && i < BANDS; i++)
-    {
-        uint32_t v = 0;
-        if (BAND_STOCK[i]) known = word_is(tty, BAND_ADDR[i], BAND_STOCK[i]);
-        else if ((known = word_at(tty, BAND_ADDR[i], &v) == 0)) fprintf(stderr, "radio: band word 0x%x was 0x%08x (not in the contract yet)\n", BAND_ADDR[i], v);
-    }
+    for (size_t i = 0; known && i < BANDS; i++) known = word_is(tty, BAND_ADDR[i], BAND_STOCK[i]);
 #if TG_CAL_QUICK_DC_AT
     known = known && word_is(tty, TG_CAL_QUICK_DC_AT, TG_CAL_QUICK_DC_STOCK);
 #endif
@@ -374,7 +369,7 @@ static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t c
         int ok = 1;
         for (size_t i = 0; i < TG_SEIZE_HOOK_STOCK_COUNT && ok; i++)
             ok = word_is(tty, TG_SEIZE_HOOK_AT + (uint32_t)i * 4u, stock[i]);
-        if (!ok || !word_is(tty, TG_SEIZE_STUB_AT, 0u)) {
+        if (!ok || !zeros(tty, TG_SEIZE_STUB_AT, TG_SEIZE_STUB_WORDS_COUNT)) {
             fail("the N3 seize stub site is not stock, leaving it alone");
             goto out;
         }

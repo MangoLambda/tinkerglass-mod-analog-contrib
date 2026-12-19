@@ -32,9 +32,11 @@ typedef struct { uint32_t magic, cmd, status, len; } rsp_t;
 #define CHUNK 64u                       /* frames per request, 34 ms; the next one is sent ahead */
 #define APPLIED 8u                      /* frames after a gapless change's write by which its gain is in the samples (2 to 7 measured) */
 #if TG_TUNE_LAYOUT == 2
-#define START_MS 3000                   /* a stream's first answer: 20 MHz takes the hook a change of slot and a tune */
+#define START_MS 8000                   /* a stream's first answer: the hook may change the bandwidth and tune, 4 s at the most, and try again */
+#define ANSWER_MS 5000                  /* a tune by way of the channel beside it: 3.3 s at the most */
 #else
 #define START_MS 1000
+#define ANSWER_MS 3000
 #endif
 #define SMALL_URBS 64                    /* of IQP_SMALL_URB: 67 ms */
 #define SMALL_CHUNK 256u                /* pieces per request, 34 ms */
@@ -104,7 +106,7 @@ static int command(uint32_t cmd, uint32_t a0, uint32_t *status) {
     uint8_t body[1024];
     memset(g_rsp_body, 0, sizeof g_rsp_body);
     if (bulk(R.ep_out, &q, sizeof q, R.hasty ? 150 : 1000) != (int)sizeof q) return -1;
-    if (bulk(R.ep_in, body, sizeof body, R.hasty ? 150 : 3000) != (int)sizeof r) return -1;
+    if (bulk(R.ep_in, body, sizeof body, R.hasty ? 150 : ANSWER_MS) != (int)sizeof r) return -1;
     memcpy(&r, body, sizeof r);
     if (r.magic != MAGIC || r.cmd != cmd || r.len > sizeof body) return -1;
     for (uint32_t got = 0; got < r.len;) {

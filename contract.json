@@ -133,6 +133,10 @@
     "default": { "zv902": 2, "zv300": 2 },
     "meters": { "zv902": 1, "zv300": 1 }
   },
+  "load": {
+    "$comment": "Loading the radio (view/load.c): quiet_ms = how long its boot loader has to be silent after a prompt before the next command goes out. Every command waits for it, and the N3 needs some 200 of them.",
+    "quiet_ms": { "zv902": 20, "zv300": 3 }
+  },
   "four": {
     "$comment": "Goggles N3, 01.00.0900: the stock radio runs receivers 2 and 3 of four. These words, in the radio's RAM only and written by view/load.c before it starts, turn on all four. By LAP87, from Raven (raven-analog/raven#73 and #74, AGPL-3.0-or-later). at/stock/ours: receiver counts, masks, RF calibration and source index in L1C2 and BLLK, and the call into the log queue. sync: copies four receivers' counters instead of two, entered from entry_at. trace: drops a log record while its queue is busy, else the radio asserts; the two belong together. The last seven words (0x7100da38 on) are ours: the radio's gain control knows the first two antennas only and opened the window of the other two at 17 dB with their external amplifiers off, 30 dB down; now both chips take the first two's gain. Every stock word is checked first. Not needed on zv902, which runs all four.",
     "enable": { "zv902": 0, "zv300": 1 },

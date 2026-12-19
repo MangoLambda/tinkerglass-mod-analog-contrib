@@ -112,6 +112,8 @@
 #define TG_ANTS_DEFAULT 2
 #define TG_ANTS_METERS 1
 
+#define TG_LOAD_QUIET_MS 20
+
 #define TG_FOUR_ENABLE 0
 #define TG_FOUR_AT_COUNT 1
 #define TG_FOUR_AT { 0 }

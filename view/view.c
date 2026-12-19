@@ -93,7 +93,7 @@ static struct {
 #define STARTS 6
 #define SYNCS  7
 static void pace_now(void) {
-    int h, v, ok = 0, tries = 0, fast = 0;
+    int h, v, ok = 0, tries = 0, fast = 0, quit = 0;
     double missed = 0, first = 0, t[SYNCS];
     pthread_mutex_lock(&G.mu);
     h = G.p.h1; v = G.p.v1;
@@ -122,7 +122,10 @@ static void pace_now(void) {
         if (ok) missed = pace_missed(at, T, t, n);
         if (!tries) first = missed;
         fast = pace_same(after + missed, SCREEN_START_FAST, T);         /* the next one is rather of the same kind */
-    } while (++tries < STARTS && ok && pace_again(missed, tries, lock));
+        if (TG_PANEL_FIXED) {           /* on the way out no more tries: the service waits 0.9 s for the panel to be put back */
+            pthread_mutex_lock(&G.mu); quit = G.quit; pthread_mutex_unlock(&G.mu);
+        }
+    } while (++tries < STARTS && ok && !quit && pace_again(missed, tries, lock));
     pthread_mutex_lock(&G.mu);
     pace_set(&G.p);
     if (ok) pace_started(&G.p, missed);
@@ -1028,6 +1031,7 @@ int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "serve")) return service(TG_PATH_ANALOG_DIR, "/proc/self/exe", argv[2], &g_exit);
     if (argc == 3 && !strcmp(argv[1], "load")) return radio_load(argv[2], &g_exit) < 0 ? (radio_stock(1), 1) : 0;
     if (argc == 2 && !strcmp(argv[1], "stock")) return gfsk_back(), radio_stock(1) < 0;
+    if (argc == 2 && !strcmp(argv[1], "panel")) { const int r = screen_back() < 0; fflush(NULL); _exit(r); }    /* as at the end of main */
     if (argc >= 3 && !strcmp(argv[1], "scan")) {
         const int common = argc > 3 && !strcmp(argv[3], "common");
         if (argc > 4 && !strcmp(argv[4], "live")) {

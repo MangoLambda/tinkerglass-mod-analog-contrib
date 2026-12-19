@@ -35,25 +35,27 @@ signal with real noise of the receiver added, through the radio's code:
 
 ## Path alignment
 
-The radio writes every sample twice (the 16-byte DUAL format) when its two
-antennas have different delays. `hook/n3_path_align.h` brings them to one
-delay before tuning; the hook refuses to stream if that did not help.
-The mode conversion folds the final tap
-into its neighbor, so it only applies to small final taps. On our goggles (01.00.0900, 2026-12-18) it was
-needed in about half of the starts and always worked. Not tested: restoring
-it after a failed tune or an interrupted stream.
+The radio writes every sample twice (the 16-byte DUAL format) when its
+antennas have different delays. The hook brings them to one delay before
+tuning (`pk_cal_align`, as on the Goggles 3), looks at the first samples of a
+stream, and takes a new receive window where they still come twice. The mode
+conversion folds the final tap into its neighbour, so it only applies to small
+final taps. On our goggles (01.00.0900, 2026-12-18) it was needed in about
+half of the starts and always worked.
 
-## One path with the Goggles 3
+## Four antennas
 
-The radio sends both goggles the same thing: its antennas combined into 8-bit
-I/Q. The channel filter, the phase and everything after it run on the
-goggles. Only the combining differs: the N3 has two antennas of 16 bits, the
-Goggles 3 four of 8 bits.
+DJI's firmware receives with two of the four and calibrates only those. The
+other two get noise for their I/Q correction, marked as valid: a mirror image
+as strong as the signal. The hook gives them none at all (2026-12-19).
 
-Measured on the N3 without a transmitter (2026-12-18, 10 MHz, 60 s): no sample
-lost, 30.3 of 40.6 core cycles a sample on the second core, 33.6 on the first
-with its waits, USB 6.9. Channel changes took 0.9 to 1.8 s without loading the
-radio again. The earlier stream, which demodulated on the radio, never slept:
-after 5 s of it the L1 core stopped and every change needed a fresh load.
-With a transmitter at -54 dB (2026-12-19, 60 s): every field synced, 0 %
-lost, a clear picture 1.3 s after a channel change.
+## The bandwidth
+
+Each of the search's two slots lasts 480 ms; only slot 1 takes a bandwidth,
+slot 0 stays at 10 MHz. The hook changes it while the search is on slot 0 and
+tunes after. 60 channel changes at 20 MHz (2026-12-19): all reached slot 1,
+and 60 ms later all four receivers had the 20 MHz clock.
+
+Core cycles a sample with small pieces, of 40.6: 5 on the first core, 48 to 55
+on the second for its longest piece. The radio reports its own load: 95 % at
+10 MHz, 96 to 97 % at 20 MHz.

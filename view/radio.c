@@ -31,6 +31,11 @@ typedef struct { uint32_t magic, cmd, status, len; } rsp_t;
 #define URBS 128
 #define CHUNK 64u                       /* frames per request, 34 ms; the next one is sent ahead */
 #define APPLIED 8u                      /* frames after a gapless change's write by which its gain is in the samples (2 to 7 measured) */
+#if TG_TUNE_LAYOUT == 2
+#define START_MS 3000                   /* a stream's first answer: 20 MHz takes the hook a change of slot and a tune */
+#else
+#define START_MS 1000
+#endif
 #define SMALL_URBS 64                    /* of IQP_SMALL_URB: 67 ms */
 #define SMALL_CHUNK 256u                /* pieces per request, 34 ms */
 #define RING 256u                       /* frames the decoder may lag behind */
@@ -46,7 +51,8 @@ static struct {
     uint8_t *buf;
     int antennas; uint32_t flags;       /* radio_start's */
     int small, urbs;                    /* atomic: IQP_F_CP_OFFLOAD's small pieces; the transfers in use */
-    int refused;                        /* CP did not answer */
+    int refused, unclean;               /* CP did not answer; the receiver started badly (Goggles N3) */
+    int wait;                           /* ms for the next transfer */
     uint8_t *sbuf[SMALL_URBS];          /* theirs then: the kernel's own memory, so that a piece is seen before its transfer ends */
     const uint8_t *twin[SMALL_URBS];    /* the same memory, cached (twins_find); NULL: not found */
     void (*direct)(radio_frame_t *);    /* atomic */
@@ -359,7 +365,7 @@ static int read_exact(void *dst, unsigned n) {
             continue;
         }
         if (R.have) { R.have = 0; if (submit_in((R.head + (unsigned)R.urbs - 1) % (unsigned)R.urbs) < 0) return -1; }
-        struct usbdevfs_urb *u = reap(1000);
+        struct usbdevfs_urb *u = reap(R.wait);
         if (!u || u->status != 0) return -1;
         if (u == &g_out) continue;
         if (u != &R.in[R.head]) return -1;
@@ -529,10 +535,13 @@ static int take_frame(unsigned bytes) {
 static int chunk(const req_t *q, const req_t *next) {
     rsp_t r;
     struct iqp_stats st;
-    if (read_exact(&r, sizeof r) < 0 || r.magic != MAGIC || r.cmd != CMD_IQ_STREAM_PACKED) return -1;
+    R.wait = q->a[3] & IQP_F_CONTINUE ? 1000 : START_MS;
+    const int got = read_exact(&r, sizeof r);
+    R.wait = 1000;
+    if (got < 0 || r.magic != MAGIC || r.cmd != CMD_IQ_STREAM_PACKED || !r.len) return -1;
     const unsigned f = IQP_STATUS_FMT(r.status), n = IQP_STATUS_N(r.status);
     const unsigned bytes = R.small ? IQP_SMALL_BYTES : (f == IQP_FMT_IQ8X4 ? n * 8u : f == IQP_FMT_PH8X2 ? n * 2u + IQP_PH8X2_PRELUDE : n) + (unsigned)sizeof(struct iqp_frame_hdr);
-    if (R.small && !n) { R.refused = 1; return -1; }
+    if (R.small && !n) { if (r.status) R.unclean = 1; else R.refused = 1; return -1; }
     /* the hook counts from the ring's start: one begun anew in the middle is another run to both */
     if ((q->a[3] & IQP_F_CONTINUE) && !IQP_STATUS_RESUMED(r.status)) { R.pos = 0; R.run++; }
     if (bytes > RADIO_FRAME_MAX || (next && ask(next) < 0)) return -1;
@@ -754,12 +763,13 @@ static void *reader(void *arg) {
     pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
     for (int tries = 0;; tries++) {
         const uint32_t before = R.st.frames;        /* only this thread writes it */
+        R.unclean = 0;
         const int r = stream();
         queue_stop();
         if (r == 0) break;
         if (R.st.frames - before > 500) tries = 0;
         /* never a picture's worth from CP: the goggles combine the antennas. What worked and broke off is another matter */
-        if (R.small && !__atomic_load_n(&R.stop, __ATOMIC_ACQUIRE) && (R.refused || (tries && R.st.frames < 500))) {
+        if (R.small && !__atomic_load_n(&R.stop, __ATOMIC_ACQUIRE) && (R.refused || (tries && R.st.frames < 500 && !R.unclean))) {
             fprintf(stderr, "radio: its second core %s, whole frames from now on\n", R.refused ? "does not answer" : "sends nothing");
             plan(0);
             tries = 0;

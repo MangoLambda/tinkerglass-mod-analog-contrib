@@ -81,7 +81,7 @@ static __attribute__((noinline)) void cp_stream(void)
 #if TG_CP_LAYOUT == 2
     const uint32_t out = m->out;
     /* R11: the 64 KiB of registers with the ring's write pointer, as a device. Not known to be open to this core in the stock map,
-     * unlike on the Goggles 3; the region itself is free (OpenN3Display uses it) */
+     * unlike on the Goggles 3; nothing else uses the region (OpenN3Display puts RAM there) */
     REG32(MPU_RNR)  = 11u;
     REG32(MPU_RBAR) = (ptr & ~0xffffu) | 0x10u | 11u;
     REG32(MPU_RASR) = 0x1301001fu;

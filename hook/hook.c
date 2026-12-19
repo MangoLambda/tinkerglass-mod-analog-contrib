@@ -1724,6 +1724,9 @@ COLD static void run_iq_stream_small(void *dev, uint32_t a0, uint32_t a1, uint32
         g_pk_stride = stride;
         g_pk_ant.on = 0u;
         pk_cal_align();
+#if PK_N3
+        g_pk_dup2 = 0u;
+#endif
         const uint32_t seq = cp_start_job(CP_OP_RESET);
         ok = seq && cp_wait_job(seq);
         if (ok) {
@@ -1757,7 +1760,12 @@ COLD static void run_iq_stream_small(void *dev, uint32_t a0, uint32_t a1, uint32
     g_hb.at = hb_at(a1, g_hb.pos);
     const uint32_t spms = g_pk_sub / step, t0 = XTASK_GET_TICK();
     g_lat_base = base; g_lat[0] = g_lat[3] = 0u; g_lat[2] = ~0u;
-    struct odji_rsp hdr = { ODJI_MAGIC, CMD_IQ_STREAM_PACKED, ok ? IQP_STATUS(IQP_SMALL_N, IQP_FMT_IQ8_MRC4, resumed) : 0u,
+#if PK_N3
+    const uint32_t why = g_pk_dup2 ? IQP_STATUS(0u, IQP_FMT_IQ8_MRC4, 0u) : 0u;     /* the receiver's fault, not CP's: worth another start */
+#else
+    const uint32_t why = 0u;
+#endif
+    struct odji_rsp hdr = { ODJI_MAGIC, CMD_IQ_STREAM_PACKED, ok ? IQP_STATUS(IQP_SMALL_N, IQP_FMT_IQ8_MRC4, resumed) : why,
                             frames * IQP_SMALL_BYTES + (uint32_t)sizeof(st) };
     if (usb_send_all(dev, (const uint8_t *)&hdr, sizeof(hdr)) < 0 || !ok) { sm_stop(base); return; }
     const uint32_t fast = flags & IQP_F_FAST_GAIN;

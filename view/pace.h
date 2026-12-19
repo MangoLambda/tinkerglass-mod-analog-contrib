@@ -262,6 +262,16 @@ static inline void pace_set(pace_t *p) {
     p->due = p->bad = p->n = p->looks = 0;
 }
 
+/* The panel was set to m, h and v as they were when that began. A camera switched meanwhile (pace_new) needs another timing: it
+ * is as before the first one, with what the panel really runs with. */
+static inline void pace_ran(pace_t *p, int m, int h, int v, int ok, double missed) {
+    const int old = !p->due;
+    p->m1 = m; p->h1 = h; p->v1 = v;
+    pace_set(p);
+    if (old) { p->set = p->sets = 0; p->trim = p->clock; }
+    else if (ok) pace_started(p, missed);
+}
+
 /* After `tries` starts, the last one `missed` us late: once more? Too early would tear the picture. Too late only costs
  * that time, and every start can be seen: that is worth a second one, not a third. A clock that follows makes up for
  * what is late by itself. */

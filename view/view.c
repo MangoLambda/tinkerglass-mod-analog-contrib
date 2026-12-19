@@ -127,8 +127,7 @@ static void pace_now(void) {
         }
     } while (++tries < STARTS && ok && !quit && pace_again(missed, tries, lock));
     pthread_mutex_lock(&G.mu);
-    pace_set(&G.p);
-    if (ok) pace_started(&G.p, missed);
+    pace_ran(&G.p, m, h, v, ok, missed);
     G.on = ok; G.sets += (unsigned)tries;
     if (!ok) G.p.trim = G.p.clock = 0;
     pthread_mutex_unlock(&G.mu);

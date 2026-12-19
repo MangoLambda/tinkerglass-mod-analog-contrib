@@ -373,6 +373,21 @@ int main(void) {
         for (int i = 0; i < PACE_FIELDS * PACE_LOOKS; i++) { p.now = -100 - p.aim; pace_end(&p); }
         CHECK(!p.set, "no clock, small %d: rows 0.1 ms late are left so, %d looks out of bounds", small, p.bad);
     }
+    for (int again = 0; again < 2; again++) {   /* the camera goes from PAL to NTSC while the panel is being set for PAL */
+        pace_t p;
+        pace_init(&p, 18e-6);
+        p.lock = 1; pace_aim(&p, 1); p.field = PAL; p.sets = again;
+        pace_begin(&p);
+        const int m = p.m1, h = p.h1, v = p.v1;
+        p.due = 1;
+        pace_new(&p); p.set = 0;
+        pace_begin(&p);                         /* a field before the new rate is known */
+        pace_ran(&p, m, h, v, 1, 0);
+        CHECK(h && p.m == m && p.h == h && p.v == v && !p.set && !p.sets && p.trim == p.clock, "switched while it was set: mode %d, %d x %d, set %d, %d times", p.m, p.h, p.v, p.set, p.sets);
+        p.field = NTSC;
+        pace_begin(&p);
+        CHECK(!p.m1 && p.h1, "and then NTSC: mode %d, %d x %d", p.m1, p.h1, p.v1);
+    }
     g_lock = g_real = g_cold = 0;
     g_win_y0 = 0; g_win_rows = PACE_ROWS;
     if (g_fails) printf("%d failed\n", g_fails); else printf("ok\n");

@@ -314,6 +314,16 @@ static int four_antennas(int tty) {
 
 #define START_RETRY_NO_CP (-2)
 
+/* The second core's idle loop: one word to patch on the Goggles 3, two on the N3, whose loop is not aligned to a word */
+static int idle_is(int tty, int ours) {
+    return word_is(tty, TG_CP_IDLE_AT, ours ? TG_CP_IDLE_OURS : TG_CP_IDLE_ORIG) &&
+           (!TG_CP_IDLE2_AT || word_is(tty, TG_CP_IDLE2_AT, ours ? TG_CP_IDLE2_OURS : TG_CP_IDLE2_ORIG));
+}
+static int idle_set(int tty, int ours) {
+    return set_word(tty, TG_CP_IDLE_AT, ours ? TG_CP_IDLE_OURS : TG_CP_IDLE_ORIG) < 0 ||
+           (TG_CP_IDLE2_AT && set_word(tty, TG_CP_IDLE2_AT, ours ? TG_CP_IDLE2_OURS : TG_CP_IDLE2_ORIG) < 0) ? -1 : 0;
+}
+
 static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t cp_n) {
     char o[1024];
     int fd = usb_wait(0x2ca3, 0x0040, 8000);
@@ -393,9 +403,7 @@ static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t c
     }
 #endif
     if (TG_CAPS_CP && cp && cp_n >= 4) {
-#if TG_CP_LAYOUT == 2
-        /* N3: CP hook at 0x7006e500, two-word idle patch at 0x70003bc4 / 0x70003bc8 */
-        if (word_is(tty, TG_CP_IDLE_AT, TG_CP_IDLE_ORIG) && word_is(tty, TG_CP_IDLE2_AT, TG_CP_IDLE2_ORIG)) {
+        if (idle_is(tty, 0)) {
             if (fb_send(fd, NULL, cp, cp_n) < 0 ||
                 console(tty, o, sizeof o, "mc 0x%x 0x%x 0x%x", DOWNLOAD, TG_CP_HOOK_LOAD_GLOBAL, (unsigned)(cp_n + 0xfff) & ~0xfffu) < 0) {
                 if (!stopped()) {
@@ -419,47 +427,9 @@ static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t c
                 fprintf(stderr, "radio: CP control block init failed, retrying AP-only\n");
                 r = START_RETRY_NO_CP;
                 goto out;
-            } else if (set_word(tty, TG_CP_IDLE_AT, TG_CP_IDLE_OURS) == 0 && word_is(tty, TG_CP_IDLE_AT, TG_CP_IDLE_OURS) &&
-                       set_word(tty, TG_CP_IDLE2_AT, TG_CP_IDLE2_OURS) == 0 && word_is(tty, TG_CP_IDLE2_AT, TG_CP_IDLE2_OURS)) {
-                fprintf(stderr, "radio: N3 CP offload hook loaded (%zu B)\n", cp_n);
-            } else {
-                (void)set_word(tty, TG_CP_IDLE_AT, TG_CP_IDLE_ORIG);
-                (void)set_word(tty, TG_CP_IDLE2_AT, TG_CP_IDLE2_ORIG);
-                fprintf(stderr, "radio: N3 CP idle patch failed, rolled back to AP-only\n");
-            }
-        } else {
-            fprintf(stderr, "radio: N3 CP idle signature mismatch, continuing AP-only\n");
-        }
-#else
-        if (word_is(tty, CP_IDLE_PATCH_GLOB, CP_IDLE_ORIG_WORD)) {
-            if (fb_send(fd, NULL, cp, cp_n) < 0 ||
-                console(tty, o, sizeof o, "mc 0x%x 0x%x 0x%x", DOWNLOAD, CP_HOOK_LOAD_GLOBAL, (unsigned)(cp_n + 0xfff) & ~0xfffu) < 0) {
-                if (!stopped()) {
-                    fprintf(stderr, "radio: CP offload transfer/copy failed, retrying AP-only\n");
-                    r = START_RETRY_NO_CP;
-                }
-                goto out;
-            }
-            size_t step = (cp_n / 4) & ~(size_t)3;
-            if (step < 4) step = 4;
-            int cp_ok = 1;
-            for (size_t i = 0; i + 4 <= cp_n && !stopped() && cp_ok; i += step) {
-                uint32_t w;
-                memcpy(&w, cp + i, 4);
-                cp_ok = word_is(tty, CP_HOOK_LOAD_GLOBAL + (uint32_t)i, w);
-            }
-            if (stopped()) goto out;
-            if (!cp_ok) {
-                fprintf(stderr, "radio: CP offload hook skipped (verify failed), continuing AP-only\n");
-            } else if (set_word(tty, CP_CTRL_ADDR, 0u) < 0) {
-                fprintf(stderr, "radio: CP control block init failed, retrying AP-only\n");
-                r = START_RETRY_NO_CP;
-                goto out;
-            } else if (set_word(tty, CP_IDLE_PATCH_GLOB, CP_IDLE_BRANCH_WORD) == 0 &&
-                       word_is(tty, CP_IDLE_PATCH_GLOB, CP_IDLE_BRANCH_WORD)) {
+            } else if (idle_set(tty, 1) == 0 && idle_is(tty, 1)) {
                 fprintf(stderr, "radio: CP offload hook loaded (%zu B)\n", cp_n);
-            } else if (set_word(tty, CP_IDLE_PATCH_GLOB, CP_IDLE_ORIG_WORD) == 0 &&
-                       word_is(tty, CP_IDLE_PATCH_GLOB, CP_IDLE_ORIG_WORD)) {
+            } else if (idle_set(tty, 0) == 0 && idle_is(tty, 0)) {
                 fprintf(stderr, "radio: CP idle patch failed, rolled back to AP-only\n");
             } else {
                 fprintf(stderr, "radio: CP idle patch rollback unconfirmed, retrying AP-only\n");
@@ -469,7 +439,6 @@ static int start_with(const uint8_t *hook, size_t n, const uint8_t *cp, size_t c
         } else {
             fprintf(stderr, "radio: CP idle signature mismatch, continuing AP-only\n");
         }
-#endif
     }
     for (size_t i = 0; i < BANDS; i++) if (set_word(tty, BAND_ADDR[i], BAND_OURS[i]) < 0) goto out;
 #if TG_CAL_QUICK_DC_AT

@@ -224,7 +224,7 @@ static int timing_set(int h, int v) {
 static int mode_set(uint32_t mode) { uint32_t w[64] = { mode }; return H.mode_set(S.disp, w); }
 
 /* Where only DJI's modes can be had (the clock does the rest, trim.c): the one for NTSC, whatever a picture that was killed or
- * DJI's liveview left. S.h stays 0 where the panel does not take it. */
+ * DJI's liveview left. S.h stays 0 where the panel does not take it or stays dark. */
 static void fixed_open(void) {
     uint32_t w[64] = { 0 };
     S.mode = TG_PANEL_OWN_MODE;
@@ -234,6 +234,7 @@ static void fixed_open(void) {
         const int r = mode_set(S.mode), on = screen_start();
         fprintf(stderr, "screen: the panel was at %u kHz, %u, %u: mode %u again, %d %d\n", w[0], w[T_H], w[T_V], S.mode, r, on);
         usleep(50000);
+        if (on && screen_start()) return;
         memset(w, 0, sizeof w);
         if (H.timing_get(S.disp, w)) return;
     }

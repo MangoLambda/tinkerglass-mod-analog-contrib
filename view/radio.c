@@ -193,7 +193,7 @@ int radio_park(int wait_ms, const volatile int *stop) {
         R.hasty = 0;
         if (!ok) { usleep(5000); continue; }
         uint32_t st = 1;
-        const int r = command(CMD_TUNE, PARK, &st);
+        const int r = (stop && *stop) || now_us() >= end ? -1 : command(CMD_TUNE, PARK, &st);     /* attach takes its time */
         close(R.fd);
         R.fd = -1;
         if (r == 0 && st == 0) return 0;

@@ -133,6 +133,8 @@ The measurements in the other chapters are the Goggles 3's.
 - **Panel.** An LCD of 60 Hz whose timing is not ours to set. For NTSC its pixel clock runs 0.1 % slower, for PAL the panel goes to
   DJI's own 50 Hz mode, and the clock follows the camera from there. A picture's end puts both back, the service does after one
   that died, and the next picture after a service that did.
+- **Menu.** DJI's UI has no More menu on the N3. The tinkerglass console is the first row of the main menu (middle button), so where
+  this file says More > tinkerglass, it is **tinkerglass** there.
 - **2.4 GHz.** DJI's module stays on: how to put it to sleep is not known here. Keep the goggles some metres from a 2.4 GHz
   transmitter's antenna and check the link before take-off.
 

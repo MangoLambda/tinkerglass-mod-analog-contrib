@@ -143,7 +143,6 @@
 #define TG_CAPS_CLOCK 1
 #define TG_CAPS_GFSK 1
 #define TG_CAPS_HEADBAND 1
-#define TG_CAPS_DVR 0
 
 #define TG_SEIZE_ENABLE 0
 #define TG_SEIZE_FLAG 0

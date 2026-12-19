@@ -28,7 +28,6 @@
 #include "fm_cvbs_demod.h"
 #include "../gen/tg_analog_contract.h"
 #include "settings.h"
-#include "dvr.h"
 #include "load.h"
 #include "offset.h"
 #include "pair.h"
@@ -235,16 +234,6 @@ static void *scaler(void *arg) {
         if (!learn) G.p.n = 0;
         pthread_mutex_unlock(&G.mu);
         if (chase) b = screen_front();
-        uint8_t *db = NULL;
-        int dxo = 0, dyo = 0;
-        if (!chase && dvr_active()) {
-            db = dvr_frame_begin();
-            if (db) {
-                dxo = ((int)DVR_HW_W - g_width) / 2 & ~1;
-                dyo = ((int)DVR_HW_H - g_height) / 2 & ~1;
-                if (dxo < 0 || dyo < 0 || g_width > (int)DVR_HW_W || g_height > (int)DVR_HW_H) { dvr_frame_abort(); db = NULL; }
-            }
-        }
         do {
             pthread_mutex_lock(&P.mu);
             while (P.lines[i] == lines && P.state[i] == GROWING && !P.quit) pthread_cond_wait(&P.cv, &P.mu);
@@ -264,13 +253,7 @@ static void *scaler(void *arg) {
                     l = e;
                     const int r = state == SHOW && l >= have ? g_height : picture_ready(&s, f, rows, l);
                     if (r > rows) {
-                        if (db)
-                            picture_down_dual(&s, f, b->y, b->uv, b->stride,
-                                              db + (size_t)dyo * DVR_HW_W + dxo,
-                                              db + (size_t)DVR_HW_W * DVR_HW_H + (size_t)(dyo / 2) * DVR_HW_W + dxo,
-                                              (int)DVR_HW_W, rows, r);
-                        else
-                            picture_down(&s, f, b->y, b->uv, b->stride, rows, r);
+                        picture_down(&s, f, b->y, b->uv, b->stride, rows, r);
                         if (chase) screen_rows(b, rows, r);
                         if (follow) {
                             const double t = (double)now_us();
@@ -291,11 +274,6 @@ static void *scaler(void *arg) {
             lines = have;
             busy += now_us() - t0;
         } while (state == GROWING);
-        if (db) {
-            if (state == SHOW && b) dvr_frame_commit(f->t_us);
-            else dvr_frame_abort();
-            db = NULL;
-        }
 
         if (learn && state == SHOW && P.clear[i]) {
             pthread_mutex_lock(&G.mu);
@@ -815,19 +793,9 @@ static void status(int mhz) {
     const int locking = g_fields < 60, video = video_next(&v, &sec, locking), link = video_link(&sec, locking);
     const int battery = hud_battery_known();
     __atomic_store_n(&g_video, video, __ATOMIC_RELAXED);
-#if TG_CAPS_DVR
-    int dvr_rec = 0, dvr_err = 0; unsigned dvr_sec = 0, dvr_fr = 0; const char *dvr_file = "";
-    dvr_status(&dvr_rec, &dvr_sec, &dvr_fr, &dvr_file, &dvr_err);
-    char dd[320]; dvr_debug(dd, sizeof dd);
-    snprintf(t, sizeof t, "state=viewing\nlink=%d\nvideo=%d\nnoise=%u\nsync=%u\nlines=%u\nsignal_db=%d\nchannel=%s\nfreq_mhz=%d\nstandard=%s\nhud_battery=%d\n"
-             "recording=%d\ndvr_sec=%u\ndvr_frames=%u\ndvr_file=%s\ndvr_err=%d\ndvr_stats=%s\n",
-             link, video, pct, n ? 100 * ok / n : 0, kept, signal_db(peak, gain), g_name, mhz,
-             D.out_h == 288 ? "PAL" : "NTSC", battery, dvr_rec, dvr_sec, dvr_fr, dvr_file, dvr_err, dd);
-#else
     snprintf(t, sizeof t, "state=viewing\nlink=%d\nvideo=%d\nnoise=%u\nsync=%u\nlines=%u\nsignal_db=%d\nchannel=%s\nfreq_mhz=%d\nstandard=%s\nhud_battery=%d\n",
              link, video, pct, n ? 100 * ok / n : 0, kept, signal_db(peak, gain), g_name, mhz,
              D.out_h == 288 ? "PAL" : "NTSC", battery);
-#endif
     /* It is on flash: at once when something changed, else every 3 s (the service waits 6) */
     static int was = -1, same;
     const int now = link | video << 1 | (D.out_h == 288) << 2 | battery << 3;
@@ -1045,7 +1013,6 @@ int main(int argc, char **argv) {
         const uint64_t t = now_us();
         if (!g_status && t - last >= 2000000) { report((t - last) / 1e6); last = t; }
         if (g_status && t - last >= (g_fields < 60 ? 250000 : 1000000)) {
-            dvr_poll_command();
             status(mhz); clock_keep(); last = t;
             /* the filters change at once; another bandwidth, antennas, shape or offload start again, which the service does */
             const int wide = set.wide, combine = set.combine, shape = set.shape, cp_off = set.cp_offload;
@@ -1079,7 +1046,6 @@ out:
     hud_stop();
     later_stop();
     trim_close();
-    dvr_shutdown();
     screen_close();
     radio_close();
     fflush(NULL);

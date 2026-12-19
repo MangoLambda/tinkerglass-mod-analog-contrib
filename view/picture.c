@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "picture.h"
-#include "../gen/tg_analog_contract.h"
 #include <math.h>
 #include <string.h>
 #ifdef __ARM_NEON
@@ -324,21 +323,17 @@ static inline uint8x16_t down16(const uint8_t *const r[4], int x, const vtaps_t 
     return filter16(vld1q_u8(r[0] + x), vld1q_u8(r[1] + x), vld1q_u8(r[2] + x), vld1q_u8(r[3] + x), t);
 }
 /* k rows from the same four lines (3.75 or 4.5 rows a line): the lines are loaded once for all of them */
-static inline __attribute__((always_inline)) void down_rows(const uint8_t *const r[4], const vtaps_t *v, uint8_t *const *o, uint8_t *const *o2, int k, int width) {
+static inline __attribute__((always_inline)) void down_rows(const uint8_t *const r[4], const vtaps_t *v, uint8_t *const *o, int k, int width) {
     for (int x = 0; x < width; x += 16) {
         const uint8x16_t a = vld1q_u8(r[0] + x), b = vld1q_u8(r[1] + x), c = vld1q_u8(r[2] + x), d = vld1q_u8(r[3] + x);
 #ifdef __clang__
 #pragma clang loop unroll(full)
 #endif
-        for (int j = 0; j < k; j++) {
-            const uint8x16_t y = filter16(a, b, c, d, &v[j]);
-            vst1q_u8(o[j] + x, y);
-            if (o2) vst1q_u8(o2[j] + x, y);
-        }
+        for (int j = 0; j < k; j++) vst1q_u8(o[j] + x, filter16(a, b, c, d, &v[j]));
     }
 }
 static inline __attribute__((always_inline)) void down_rows_uv(const uint8_t *const r[4], const uint8_t *const q[4], const vtaps_t *v,
-                                                                uint8_t *const *o, uint8_t *const *o2, int k, int width) {
+                                                                uint8_t *const *o, int k, int width) {
     for (int x = 0; x < width / 2; x += 16) {
         const uint8x16_t a = vld1q_u8(r[0] + x), b = vld1q_u8(r[1] + x), c = vld1q_u8(r[2] + x), d = vld1q_u8(r[3] + x);
         const uint8x16_t e = vld1q_u8(q[0] + x), g = vld1q_u8(q[1] + x), h = vld1q_u8(q[2] + x), i = vld1q_u8(q[3] + x);
@@ -348,11 +343,10 @@ static inline __attribute__((always_inline)) void down_rows_uv(const uint8_t *co
         for (int j = 0; j < k; j++) {
             const uint8x16x2_t z = { { filter16(a, b, c, d, &v[j]), filter16(e, g, h, i, &v[j]) } };
             vst2q_u8(o[j] + 2 * x, z);
-            if (o2) vst2q_u8(o2[j] + 2 * x, z);
         }
     }
 }
-static inline __attribute__((always_inline)) void down_rows_2x(const uint8_t *const r[4], const vtaps_t *v, uint8_t *const *o, uint8_t *const *o2, int k) {
+static inline __attribute__((always_inline)) void down_rows_2x(const uint8_t *const r[4], const vtaps_t *v, uint8_t *const *o, int k) {
     for (int x = 0; x < FIELD_W; x += 16) {
         const uint8x16_t a = vld1q_u8(r[0] + x), b = vld1q_u8(r[1] + x), c = vld1q_u8(r[2] + x), d = vld1q_u8(r[3] + x);
 #ifdef __clang__
@@ -362,12 +356,11 @@ static inline __attribute__((always_inline)) void down_rows_2x(const uint8_t *co
             const uint8x16_t y = filter16(a, b, c, d, &v[j]);
             const uint8x16x2_t z = { { y, y } };
             vst2q_u8(o[j] + 2 * x, z);
-            if (o2) vst2q_u8(o2[j] + 2 * x, z);
         }
     }
 }
 static inline __attribute__((always_inline)) void down_rows_uv_2x(const uint8_t *const r[4], const uint8_t *const q[4], const vtaps_t *v,
-                                                                   uint8_t *const *o, uint8_t *const *o2, int k) {
+                                                                   uint8_t *const *o, int k) {
     for (int x = 0; x < FIELD_W / 2; x += 16) {
         const uint8x16_t a = vld1q_u8(r[0] + x), b = vld1q_u8(r[1] + x), c = vld1q_u8(r[2] + x), d = vld1q_u8(r[3] + x);
         const uint8x16_t e = vld1q_u8(q[0] + x), g = vld1q_u8(q[1] + x), h = vld1q_u8(q[2] + x), i = vld1q_u8(q[3] + x);
@@ -381,10 +374,6 @@ static inline __attribute__((always_inline)) void down_rows_uv_2x(const uint8_t 
             const uint16x8x2_t z0 = { { p0, p0 } }, z1 = { { p1, p1 } };
             vst2q_u16((uint16_t *)(void *)(o[j] + 4 * x), z0);
             vst2q_u16((uint16_t *)(void *)(o[j] + 4 * x + 32), z1);
-            if (o2) {
-                vst2q_u16((uint16_t *)(void *)(o2[j] + 4 * x), z0);
-                vst2q_u16((uint16_t *)(void *)(o2[j] + 4 * x + 32), z1);
-            }
         }
     }
 }
@@ -441,8 +430,7 @@ static void text_row_2x(const scaler_t *s, const field_t *f, int row, const text
 }
 
 #define ROWS_MAX 3                      /* that share their lines, at a time: 16 taps and 4 lines would not fit in the registers */
-PER_WIDTH void rows_down(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride,
-                         uint8_t *y2, uint8_t *uv2, int stride2, int row0, int row1, int width) {
+PER_WIDTH void rows_down(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride, int row0, int row1, int width) {
     const uint8_t *r[4], *q[4];
     text_blocks_t text = { .line = -FIELD_H };
     const int lower = f->lower != 0;
@@ -451,78 +439,62 @@ PER_WIDTH void rows_down(const scaler_t *s, const field_t *f, uint8_t *y, uint8_
         for (k = 1; k < ROWS_MAX && row + k < row1 && rt[k].line == rt[0].line; k++) {}
         int line;
         taps_t t[ROWS_MAX];
-        uint8_t *o[ROWS_MAX], *o2[ROWS_MAX];
-        uint8_t *const *op2 = TG_CAPS_DVR && y2 ? o2 : NULL;
+        uint8_t *o[ROWS_MAX];
         for (int j = 0; j < k; j++) {
             t[j] = row_taps(f, &rt[j], s->across[0], r, &line, width);
             o[j] = y + (size_t)(row + j) * stride;
-            if (y2) o2[j] = y2 + (size_t)(row + j) * stride2;
         }
 #ifdef __ARM_NEON
         vtaps_t v[ROWS_MAX];
         for (int j = 0; j < k; j++) v[j] = vtaps(t[j]);
         switch (k) {
-        case 1: down_rows(r, v, o, op2, 1, width); break;
-        case 2: down_rows(r, v, o, op2, 2, width); break;
-        default: down_rows(r, v, o, op2, 3, width); break;
+        case 1: down_rows(r, v, o, 1, width); break;
+        case 2: down_rows(r, v, o, 2, width); break;
+        default: down_rows(r, v, o, 3, width); break;
         }
 #else
         for (int j = 0; j < k; j++)
-            for (int x = 0; x < width; x++) {
-                const uint8_t p = tap4(r[0][x], r[1][x], r[2][x], r[3][x], t[j].w);
-                o[j][x] = p;
-                if (op2) o2[j][x] = p;
-            }
+            for (int x = 0; x < width; x++) o[j][x] = tap4(r[0][x], r[1][x], r[2][x], r[3][x], t[j].w);
 #endif
         if (s->osd <= 0) continue;
         if (text.line != line) text_blocks(s, f, line, &text, width);
         if (text.n)
-            for (int j = 0; j < k; j++) {
-                text_row(s, f, row + j, &text, o[j], width);
-                if (op2) text_row(s, f, row + j, &text, o2[j], width);
-            }
+            for (int j = 0; j < k; j++) text_row(s, f, row + j, &text, o[j], width);
     }
     for (int row = row0 / 2, k; row < row1 / 2; row += k) {
         const row_tap_t *rt = &s->chroma[lower][row];
         for (k = 1; k < 2 && row + k < row1 / 2 && rt[k].line == rt[0].line; k++) {}
         taps_t t[2];
-        uint8_t *o[2], *o2[2];
-        uint8_t *const *op2 = TG_CAPS_DVR && uv2 ? o2 : NULL;
+        uint8_t *o[2];
         for (int j = 0; j < k; j++) {
             t[j] = row_taps(f, &rt[j], s->across[1], r, NULL, width);
             row_taps(f, &rt[j], s->across[2], q, NULL, width);
             o[j] = uv + (size_t)(row + j) * stride;
-            if (uv2) o2[j] = uv2 + (size_t)(row + j) * stride2;
         }
 #ifdef __ARM_NEON
         vtaps_t v[2];
         for (int j = 0; j < k; j++) v[j] = vtaps(t[j]);
         switch (k) {
-        case 1: down_rows_uv(r, q, v, o, op2, 1, width); break;
-        default: down_rows_uv(r, q, v, o, op2, 2, width); break;
+        case 1: down_rows_uv(r, q, v, o, 1, width); break;
+        default: down_rows_uv(r, q, v, o, 2, width); break;
         }
 #else
         for (int j = 0; j < k; j++)
             for (int x = 0; x < width / 2; x++) {
-                const uint8_t u = tap4(r[0][x], r[1][x], r[2][x], r[3][x], t[j].w);
-                const uint8_t vv = tap4(q[0][x], q[1][x], q[2][x], q[3][x], t[j].w);
-                o[j][2 * x] = u; o[j][2 * x + 1] = vv;
-                if (op2) { o2[j][2 * x] = u; o2[j][2 * x + 1] = vv; }
+                o[j][2 * x]     = tap4(r[0][x], r[1][x], r[2][x], r[3][x], t[j].w);
+                o[j][2 * x + 1] = tap4(q[0][x], q[1][x], q[2][x], q[3][x], t[j].w);
             }
 #endif
     }
 }
 
-ONE_WIDTH void down_43(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride,
-                       uint8_t *y2, uint8_t *uv2, int stride2, int row0, int row1) {
-    rows_down(s, f, y, uv, stride, y2, uv2, stride2, row0, row1, PIC_W);
+ONE_WIDTH void down_43(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride, int row0, int row1) {
+    rows_down(s, f, y, uv, stride, row0, row1, PIC_W);
 }
-ONE_WIDTH void down_169(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride,
-                        uint8_t *y2, uint8_t *uv2, int stride2, int row0, int row1) {
-    rows_down(s, f, y, uv, stride, y2, uv2, stride2, row0, row1, PIC_WIDE);
+ONE_WIDTH void down_169(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride, int row0, int row1) {
+    rows_down(s, f, y, uv, stride, row0, row1, PIC_WIDE);
 }
-ONE_WIDTH void down_2x(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride,
-                       uint8_t *y2, uint8_t *uv2, int stride2, int row0, int row1) {
+ONE_WIDTH void down_2x(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride, int row0, int row1) {
 #define ROWS_MAX_2X 4
     const uint8_t *r[4], *q[4];
     text_blocks_t text = { .line = -FIELD_H };
@@ -532,56 +504,45 @@ ONE_WIDTH void down_2x(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t 
         for (k = 1; k < ROWS_MAX_2X && row + k < row1 && rt[k].line == rt[0].line; k++) {}
         int line;
         taps_t t[ROWS_MAX_2X];
-        uint8_t *o[ROWS_MAX_2X], *o2[ROWS_MAX_2X];
-        uint8_t *const *op2 = TG_CAPS_DVR && y2 ? o2 : NULL;
+        uint8_t *o[ROWS_MAX_2X];
         for (int j = 0; j < k; j++) {
             t[j] = row_taps(f, &rt[j], f->y[0], r, &line, FIELD_W);
             o[j] = y + (size_t)(row + j) * stride;
-            if (y2) o2[j] = y2 + (size_t)(row + j) * stride2;
         }
 #ifdef __ARM_NEON
         vtaps_t v[ROWS_MAX_2X];
         for (int j = 0; j < k; j++) v[j] = vtaps(t[j]);
         switch (k) {
-        case 1: down_rows_2x(r, v, o, op2, 1); break;
-        case 2: down_rows_2x(r, v, o, op2, 2); break;
-        case 3: down_rows_2x(r, v, o, op2, 3); break;
-        default: down_rows_2x(r, v, o, op2, 4); break;
+        case 1: down_rows_2x(r, v, o, 1); break;
+        case 2: down_rows_2x(r, v, o, 2); break;
+        case 3: down_rows_2x(r, v, o, 3); break;
+        default: down_rows_2x(r, v, o, 4); break;
         }
 #else
         for (int j = 0; j < k; j++)
-            for (int x = 0; x < FIELD_W; x++) {
-                const uint8_t p = tap4(r[0][x], r[1][x], r[2][x], r[3][x], t[j].w);
-                o[j][2 * x] = o[j][2 * x + 1] = p;
-                if (op2) o2[j][2 * x] = o2[j][2 * x + 1] = p;
-            }
+            for (int x = 0; x < FIELD_W; x++) o[j][2 * x] = o[j][2 * x + 1] = tap4(r[0][x], r[1][x], r[2][x], r[3][x], t[j].w);
 #endif
         if (s->osd <= 0) continue;
         if (text.line != line) text_blocks(s, f, line, &text, PIC_2X_W);
         if (text.n)
-            for (int j = 0; j < k; j++) {
-                text_row_2x(s, f, row + j, &text, o[j]);
-                if (op2) text_row_2x(s, f, row + j, &text, o2[j]);
-            }
+            for (int j = 0; j < k; j++) text_row_2x(s, f, row + j, &text, o[j]);
     }
     for (int row = row0 / 2, k; row < row1 / 2; row += k) {
         const row_tap_t *rt = &s->chroma[lower][row];
         for (k = 1; k < 2 && row + k < row1 / 2 && rt[k].line == rt[0].line; k++) {}
         taps_t t[2];
-        uint8_t *o[2], *o2[2];
-        uint8_t *const *op2 = TG_CAPS_DVR && uv2 ? o2 : NULL;
+        uint8_t *o[2];
         for (int j = 0; j < k; j++) {
             t[j] = row_taps(f, &rt[j], f->c[0][0], r, NULL, FIELD_W / 2);
             row_taps(f, &rt[j], f->c[1][0], q, NULL, FIELD_W / 2);
             o[j] = uv + (size_t)(row + j) * stride;
-            if (uv2) o2[j] = uv2 + (size_t)(row + j) * stride2;
         }
 #ifdef __ARM_NEON
         vtaps_t v[2];
         for (int j = 0; j < k; j++) v[j] = vtaps(t[j]);
         switch (k) {
-        case 1: down_rows_uv_2x(r, q, v, o, op2, 1); break;
-        default: down_rows_uv_2x(r, q, v, o, op2, 2); break;
+        case 1: down_rows_uv_2x(r, q, v, o, 1); break;
+        default: down_rows_uv_2x(r, q, v, o, 2); break;
         }
 #else
         for (int j = 0; j < k; j++)
@@ -590,18 +551,13 @@ ONE_WIDTH void down_2x(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t 
                 const uint8_t cr = tap4(q[0][x], q[1][x], q[2][x], q[3][x], t[j].w);
                 o[j][4 * x] = o[j][4 * x + 2] = cb;
                 o[j][4 * x + 1] = o[j][4 * x + 3] = cr;
-                if (op2) { o2[j][4 * x] = o2[j][4 * x + 2] = cb; o2[j][4 * x + 1] = o2[j][4 * x + 3] = cr; }
             }
 #endif
     }
 #undef ROWS_MAX_2X
 }
 void picture_down(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride, int row0, int row1) {
-    (g_width == PIC_WIDE ? down_169 : g_width == PIC_2X_W ? down_2x : down_43)(s, f, y, uv, stride, NULL, NULL, 0, row0, row1);
-}
-void picture_down_dual(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride,
-                       uint8_t *y2, uint8_t *uv2, int stride2, int row0, int row1) {
-    (g_width == PIC_WIDE ? down_169 : g_width == PIC_2X_W ? down_2x : down_43)(s, f, y, uv, stride, y2, uv2, stride2, row0, row1);
+    (g_width == PIC_WIDE ? down_169 : g_width == PIC_2X_W ? down_2x : down_43)(s, f, y, uv, stride, row0, row1);
 }
 
 /* Full-range RGB to Rec.709 video range. */

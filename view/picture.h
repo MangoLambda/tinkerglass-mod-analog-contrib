@@ -88,8 +88,4 @@ void picture_across(scaler_t *s, const field_t *f, int line0, int line1);
 /* With the field's first `lines` lines there: the picture's rows before this one can be made (from: some are known to be) */
 int picture_ready(const scaler_t *s, const field_t *f, int from, int lines);
 void picture_down(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride, int row0, int row1);
-/* The same rows into a second NV12 target at the same time (stride2, row numbering like the first). The hardware
- * recorder's cached frame is filled in one pass instead of scaling the picture twice. */
-void picture_down_dual(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride,
-                       uint8_t *y2, uint8_t *uv2, int stride2, int row0, int row1);
 #endif

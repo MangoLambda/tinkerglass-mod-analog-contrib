@@ -273,13 +273,6 @@ static void text_steady(void) {
     }
     CHECK(s.osd > 0, "the text is not recognised: %d", s.osd);
     CHECK(fabs(at[1] - at[0]) < 0.5, "text moves %.2f rows between the fields", fabs(at[1] - at[0]));
-#if TG_CAPS_DVR
-    static uint8_t rec[PIC_W * PIC_H * 3 / 2];
-    picture_down_dual(&s, &f, out, out + STRIDE * PIC_H, STRIDE, rec, rec + PIC_W * PIC_H, PIC_W, 0, PIC_H);
-    int bad = 0;
-    for (int r = 0; r < PIC_H * 3 / 2; r++) bad += memcmp(out + (size_t)r * STRIDE, rec + (size_t)r * PIC_W, PIC_W) != 0;
-    CHECK(!bad, "%d rows of the recording are not the panel's", bad);
-#endif
 }
 
 int main(void) {

@@ -35,7 +35,6 @@ for (const platform of ["zv902", "zv300"]) {
       TG_ANTS_DEFAULT: contract.ants.default[platform],
       TG_ANTS_ALL: contract.ants.all[platform],
       TG_CAPS_CP: contract.caps.cp[platform],
-      TG_CAPS_DVR: contract.caps.dvr[platform],
     };
     execFileSync("cc", [
       "-O2", "-std=gnu11", "-DCVBS_NO_NEON", "-DTG_ANALOG_CONTRACT_H",

@@ -160,14 +160,13 @@
     "box_got": { "zv902": 108008, "zv300": 1143088 }
   },
   "caps": {
-    "$comment": "Hardware features the port has for a platform: 1 = yes, 0 = not yet (compiled out or ignored). zv902 (Goggles 3 fw 01.00.1600) has all of them; zv300 (Goggles N3 fw 01.00.0900): cp = the second core combines the antennas, dvr = the port's own recorder, off since DJI's is used as on the Goggles 3, gfsk = 2.4 GHz agent pins not verified yet, headband = two more antennas in the headband behind switches (the N3 has none: its pins are left alone and the HUD does not draw them).",
+    "$comment": "Hardware features the port has for a platform: 1 = yes, 0 = not yet (compiled out or ignored). zv902 (Goggles 3 fw 01.00.1600) has all of them; zv300 (Goggles N3 fw 01.00.0900): cp = the second core combines the antennas, gfsk = 2.4 GHz agent pins not verified yet, headband = two more antennas in the headband behind switches (the N3 has none: its pins are left alone and the HUD does not draw them).",
     "cp": { "zv902": 1, "zv300": 1 },
     "capture": { "zv902": 1, "zv300": 1 },
     "record": { "zv902": 1, "zv300": 1 },
     "clock": { "zv902": 1, "zv300": 1 },
     "gfsk": { "zv902": 1, "zv300": 0 },
-    "headband": { "zv902": 1, "zv300": 0 },
-    "dvr": { "zv902": 0, "zv300": 0 }
+    "headband": { "zv902": 1, "zv300": 0 }
   },
   "seize": {
     "$comment": "The Goggles N3 zero-seize gate (design and stub words from OpenN3Display via analog-n3): a 48-byte stub at 0x73068000 in L1C2 RAM hooks the final IPC send (bl at 0x73052e1e, two words at 0x73052e1c/0x73052e20) and always forwards; when the uncached L1C DTCM flag (AP view 0x7124fff0) is 1 it also zeroes byte [r0+0x17] of the 0xc44b decode request, which stops the stock 6 ms receiver seizes, and it points the stock RXDFE DMA pointers at 0x73200000. Flag 0 during boot, tune and digital restore (stock pass-through). verify_word is the stock word at hook_at that is checked before patching; hook_ours are the two patched words. zv902: none (0).",

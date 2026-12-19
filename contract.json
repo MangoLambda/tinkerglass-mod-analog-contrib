@@ -119,17 +119,17 @@
     "layout": { "zv902": 1, "zv300": 2 }
   },
   "rxdfe": {
-    "$comment": "The four receiver chains' counters: ticks at ticks_base + 0x1000*i (1 kHz; on zv300 only chains 2 and 3 tick) and the power meter at power_base + 0x1000*i. zv300 power register is not known (analog-n3 reads CP mean/peak instead) and is never read while ants.meters is 0.",
+    "$comment": "The four receiver chains' counters: ticks at ticks_base + 0x1000*i (1 kHz; on zv300 all four tick with the words of four) and the power meter at power_base + 0x1000*i, the same on both goggles.",
     "ticks_base": { "zv902": 1375998136, "zv300": 1375998136 },
-    "power_base": { "zv902": 1375998008, "zv300": 0 }
+    "power_base": { "zv902": 1375998008, "zv300": 1375998008 }
   },
   "ants": {
-    "$comment": "The receiver chains: mask = dump engine antenna bits (zv300: stock runs 2 and 3 only, the words of four turn on the others), count, all = settings combine value for the most antennas (2: all four combined), default = combine default, meters = 1 when the hook can pick the best antenna from the receivers' tick and power counters (not tried on zv300: 0).",
+    "$comment": "The receiver chains: mask = dump engine antenna bits (zv300: stock runs 2 and 3 only, the words of four turn on the others), count, all = settings combine value for the most antennas (2: all four combined), default = combine default, meters = 1 when the hook can pick the best antenna from the receivers' tick and power counters.",
     "mask": { "zv902": 15, "zv300": 15 },
     "count": { "zv902": 4, "zv300": 4 },
     "all": { "zv902": 2, "zv300": 2 },
     "default": { "zv902": 2, "zv300": 2 },
-    "meters": { "zv902": 1, "zv300": 0 }
+    "meters": { "zv902": 1, "zv300": 1 }
   },
   "four": {
     "$comment": "Goggles N3, 01.00.0900: the stock radio runs receivers 2 and 3 of four. These words, in the radio's RAM only and written by view/load.c before it starts, turn on all four. By LAP87, from Raven (raven-analog/raven#73 and #74, AGPL-3.0-or-later). at/stock/ours: receiver counts, masks, RF calibration and source index in L1C2 and BLLK, and the call into the log queue. sync: copies four receivers' counters instead of two, entered from entry_at. trace: drops a log record while its queue is busy, else the radio asserts; the two belong together. The last seven words (0x7100da38 on) are ours: the radio's gain control knows the first two antennas only and opened the window of the other two at 17 dB with their external amplifiers off, 30 dB down; now both chips take the first two's gain. Every stock word is checked first. Not needed on zv902, which runs all four.",

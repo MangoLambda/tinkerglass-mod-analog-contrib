@@ -76,7 +76,7 @@ typedef int      (*dev_write_fn)(void *dev, uint32_t off, const void *buf, uint3
  * (Goggles 3): five words, channel in the low 16 bits of cur_nf. Layout 2 (Goggles N3): the scan
  * word and two slot words, channel in the high 16 bits of cur_nf (from analog-n3). */
 #define TUNE_LAYOUT          TG_TUNE_LAYOUT
-#define PK_CP_ONLY           (TG_CP_LAYOUT == 2)     /* the N3 has one way to receive: all antennas, combined by the CP */
+#define PK_N3                (TG_CP_LAYOUT == 2)     /* its USB requests, where the CP writes, what it reports */
 #define TUNE_CUR_NF          TG_TUNE_CUR_NF
 #define TUNE_CUR_NF_SHIFT    TG_TUNE_CUR_NF_SHIFT
 #define TUNE_SCAN_BW         TG_TUNE_SCAN_BW
@@ -1227,10 +1227,6 @@ COLD static void pk_args(uint32_t *ant_mask, uint32_t *n, uint32_t flags, uint32
     if (*ant_mask == 0u) *ant_mask = 0x04u;
     if (*n == 0u) *n = 32752u;
     if (*n > IQP_FRAME_MAX) *n = IQP_FRAME_MAX;
-#if PK_CP_ONLY
-    *ant_mask = TG_ANTS_MASK;
-    flags = (flags & ~(15u << 12)) | IQP_F_FOUR | IQP_F_CP_OFFLOAD;
-#endif
     *cp_on = (TG_CAPS_CP && (flags & IQP_F_CP_OFFLOAD) && (flags & IQP_F_FOUR) && *ant_mask == TG_ANTS_MASK && cp_is_ready()) ? 1u : 0u;
     {
         *fmt = (*cp_on) ? IQP_FMT_IQ8_MRC4 :
@@ -1289,7 +1285,7 @@ COLD static void pk_stats_init(struct iqp_stats *st)
 /* The frame buffer of this command and whether the cache is in play */
 COLD static uint8_t *pk_buffers(uint32_t flags, uint32_t *cached)
 {
-    *cached = (!PK_CP_ONLY && (flags & IQP_F_CACHED)) ? 1u : 0u;      /* else this core does not read the ring */
+    *cached = (flags & IQP_F_CACHED) ? 1u : 0u;
     if (*cached && !(flags & IQP_F_SLOWBUF)) return (uint8_t *)(uintptr_t)PK_OUT_CACHED;
     return g_stream_buf;
 }
@@ -1612,7 +1608,7 @@ COLD static uint32_t pk_probe_dup2(uint32_t base)
 #endif
 
 /* Where the CP puts frame k (0 or 1) */
-#if PK_CP_ONLY
+#if PK_N3
 #define PK_CP_SLOT(k) (g_stream_buf + (k) * CP_OUT_SLOT_MAX)
 static uint32_t g_pk_dup2;      /* the ring has every sample twice: the antennas' delays differ (pk_cal_align) */
 COLD static void pk_refuse(void *dev, uint32_t n, uint32_t fmt)
@@ -1630,15 +1626,10 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
     const uint32_t base = get_live_dump_base();
     g_hb.armed = 0u;            /* until the new request's numbers are in */
     uint32_t frames = a0 & 0xffffu, ant_mask = a1 & 0xffu;      /* above them: the fields (headband.h) */
-#if PK_CP_ONLY
-    const uint32_t fmt = IQP_FMT_IQ8_MRC4, cp_on = 1u;
-    uint32_t stride, f, ready;
-    pk_args(&ant_mask, &n, flags, &f, &stride, &ready);
-    if (!ready) { pk_refuse(dev, n, fmt); return; }
-    if (!g_usb_wide) g_usb_wide = usb_pool_widen_n3(dev);
-#else
     uint32_t fmt, stride, cp_on;
     pk_args(&ant_mask, &n, flags, &fmt, &stride, &cp_on);
+#if PK_N3
+    if (!g_usb_wide) g_usb_wide = usb_pool_widen_n3(dev);
 #endif
     if (frames == 0u) frames = 256u;
     uint32_t cached;
@@ -1668,7 +1659,7 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
         g_pk_gw.c4k = g_pk_gw.cpt / (g_pk_sub / 4096u);
         g_pk_len = pk_ring_len(flags);
         g_pk_ant.on = TG_ANTS_METERS && ant_mask == TG_ANTS_MASK && fmt != IQP_FMT_IQ8X4 && !cp_on;
-        if (!PK_CP_ONLY && (fmt == IQP_FMT_IQ8X4 || cp_on)) pk_cal_align();      /* all four in one mode: the records clean */
+        if (fmt == IQP_FMT_IQ8X4 || cp_on) pk_cal_align();      /* all four in one mode: the records clean */
         if (cp_on) cp_run_job(CP_OP_RESET, 0u, 0u, 0u, 0u, 0u, 1u);
         pk_start(base, g_pk_ant.on ? pk_antenna_start() : ant_mask, flags);
         g_pk_rd = 0u;
@@ -1678,8 +1669,9 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
         g_pk_gw.valid = 0u;
         g_pk_gw.pend_ms = 0u;
         g_hb.stale = 2u;        /* this one, and the one sent ahead before its answer was read */
-#if PK_CP_ONLY
-        for (uint32_t k = 0u; (g_pk_dup2 = pk_probe_dup2(base)) != 0u; k++) {
+#if PK_N3
+        g_pk_dup2 = 0u;
+        for (uint32_t k = 0u; (fmt == IQP_FMT_IQ8X4 || cp_on) && (g_pk_dup2 = pk_probe_dup2(base)) != 0u; k++) {
             if (k == 3u) { pk_ring_stop(base); pk_refuse(dev, n, fmt); return; }
             pk_start(base, ant_mask, flags);
         }
@@ -1720,7 +1712,7 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
 
     uint32_t rd = g_pk_rd, shift = g_pk_shift, shiftb = g_pk_shift_b, lost = 0u, gap = 0u, stalls = 0u, spins = 0u, other = 0u, busy = 0u;
     uint64_t cycles = 0u, usb_cycles = 0u;
-#if PK_CP_ONLY
+#if PK_N3
     uint64_t cp_cycles = 0u;
 #endif
     uint8_t *cp_prev = (uint8_t *)0;
@@ -1831,9 +1823,7 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
 
         uint8_t *const buf = cp_on ? PK_CP_SLOT(cp_slot) : buf_base;
         struct iqp_frame_hdr *fh = (struct iqp_frame_hdr *)buf;
-        if (PK_CP_ONLY) {
-            shift = 0u;
-        } else if (shift > IQP_SHIFT_MAX_IQ44) {
+        if (shift > IQP_SHIFT_MAX_IQ44) {
             /* first frame after arming: no previous frame to take the level from */
             if (cached) pk_dcache_invalidate(PK_RING_BASE, PK_RING_LEN);
             shift = iqp_pick_shift(fmt, pk_level(rd, n, stride), shift);
@@ -1879,7 +1869,7 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
             ant_dst[2] |= hb_word2(g_hb.gain);
             g_hb.looked = 0u;
             g_cp_fine = cp_up(peak >> 4);
-#if PK_CP_ONLY
+#if PK_N3
             cp_cycles += cp->last_cycles;
 #endif
         } else {
@@ -1958,7 +1948,7 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
     st.pack_cycles_hi = (uint32_t)(cycles >> 32);
     st.usb_cycles_lo = (uint32_t)usb_cycles;
     st.usb_cycles_hi = (uint32_t)(usb_cycles >> 32);
-#if PK_CP_ONLY
+#if PK_N3
     st.cp_cycles_lo = (uint32_t)cp_cycles;
     st.cp_cycles_hi = (uint32_t)(cp_cycles >> 32);
     st.align = g_pk_dup2;

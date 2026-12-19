@@ -1618,8 +1618,8 @@ COLD static uint32_t pk_probe_dup2(uint32_t base)
 #if PK_N3
 static uint32_t g_pk_dup2;      /* 1: the ring has every sample twice, as the antennas' delays differ (pk_cal_align); 2: no good start (n3_clean) */
 /* A start on the channel asked for, held, with the bandwidth, whose samples all come once; 0: not in three tries. The samples keep what the
- * window has, so each try takes a new one, by way of the channel beside it */
-COLD static int n3_clean(uint32_t base, uint32_t ant_mask, uint32_t flags)
+ * window has, so each try takes a new one, by way of the channel beside it. twice: only four antennas' samples can come so */
+COLD static int n3_clean(uint32_t base, uint32_t ant_mask, uint32_t flags, uint32_t twice)
 {
     const uint32_t bw = (flags >> 8) & 15u, nf = n3_wanted();
     for (uint32_t k = 0u; k < 3u; k++) {
@@ -1627,7 +1627,7 @@ COLD static int n3_clean(uint32_t base, uint32_t ant_mask, uint32_t flags)
             if (is_valid_nf(nf) && tune_5g_sync(n3_beside(nf), NULL) == n3_beside(nf)) (void)tune_5g_sync(nf, NULL);
             pk_start(base, ant_mask, flags);
         }
-        g_pk_dup2 = pk_probe_dup2(base);
+        g_pk_dup2 = twice ? pk_probe_dup2(base) : 0u;
         if (!g_pk_dup2 && n3_held() && tune_cur_nf() == nf && ((bw != 4u && bw != 5u) || n3_slot_bw(REG32(TUNE_SCAN_BW), 1u) == bw)) return 1;
     }
     g_pk_dup2 |= 2u;
@@ -1739,7 +1739,7 @@ COLD static void run_iq_stream_small(void *dev, uint32_t a0, uint32_t a1, uint32
             pk_start(base, 0x0fu, flags);
             pk_nap();
 #if PK_N3
-            ok = n3_clean(base, 0x0fu, flags);
+            ok = n3_clean(base, 0x0fu, flags, 1u);
             m->out = SM_OUT;
 #endif
             for (uint32_t i = 0; i < CP_STREAM_SLOTS; i++) g_sm_pkt[i].w[15] = 0u;
@@ -1885,7 +1885,8 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
         g_pk_len = pk_ring_len(flags);
         g_pk_ant.on = TG_ANTS_METERS && ant_mask == TG_ANTS_MASK && fmt != IQP_FMT_IQ8X4;
         if (fmt == IQP_FMT_IQ8X4) pk_cal_align();      /* all four in one mode: the records clean */
-        pk_start(base, g_pk_ant.on ? pk_antenna_start() : ant_mask, flags);
+        const uint32_t ants = g_pk_ant.on ? pk_antenna_start() : ant_mask;
+        pk_start(base, ants, flags);
         g_pk_rd = 0u;
         g_pk_shift = 99u;
         g_pk_shift_b = 99u;
@@ -1893,7 +1894,7 @@ COLD static void run_iq_stream_packed(void *dev, uint32_t a0, uint32_t a1, uint3
         g_pk_gw.valid = 0u;
         g_pk_gw.pend_ms = 0u;
 #if PK_N3
-        if (fmt == IQP_FMT_IQ8X4 && !n3_clean(base, ant_mask, flags)) { pk_ring_stop(base); pk_refuse(dev, n, fmt); return; }
+        if (!n3_clean(base, ants, flags, fmt == IQP_FMT_IQ8X4)) { pk_ring_stop(base); pk_refuse(dev, n, fmt); return; }
         g_pk_rd = (REG32(base + 0x5cu) - PK_RING_BASE) & ~15u;
         if (g_pk_rd >= PK_RING_LEN) g_pk_rd = 0u;
 #endif

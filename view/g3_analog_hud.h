@@ -456,6 +456,13 @@ static void g3h_draw_design4_goggles(uint32_t *buf, int w, int h,
         g3h_draw_capsule(buf, w, h, ox + 39.2f * s, oy + 2.2f * s, ox + 35.8f * s, oy + 2.5f * s, 0.72f * s, accent_rgb, 0.92f);
     }
 
+    /* no headband in the way: a dashed line between the antennas when more than one is combined */
+    if (!TG_CAPS_HEADBAND && (act_mask & (act_mask - 1u))) {
+        g3h_draw_capsule(buf, w, h, ox + 16.2f * s, oy + 8.0f * s, ox + 19.2f * s, oy + 7.0f * s, 0.65f * s, accent_rgb, 0.78f);
+        g3h_draw_capsule(buf, w, h, ox + 22.0f * s, oy + 6.5f * s, ox + 26.0f * s, oy + 6.5f * s, 0.65f * s, accent_rgb, 0.85f);
+        g3h_draw_capsule(buf, w, h, ox + 28.8f * s, oy + 7.0f * s, ox + 31.8f * s, oy + 8.0f * s, 0.65f * s, accent_rgb, 0.78f);
+    }
+
     const float c13 = 0.97437f, s13 = 0.22495f;
     g3h_draw_rot_rrect(buf, w, h, ox + 11.45f * s, oy + 10.05f * s,
                        1.95f * s, 5.7f * s, 1.5f * s, c13, -s13,

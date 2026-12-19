@@ -302,50 +302,24 @@ typedef struct {
 #define PW           (POP_X + POP_W - PAD - PX)               /* 864 */
 #define TOP          (POP_Y + PAD + 125)                      /* 221 */
 
-/* Colors follow the active palette (the console's theme, synced with tg_ui_load_palette); the
- * hit marks and the spectrum's best/hot bars stay semantic, like the toolkit's status colors. */
-static uint32_t mix_rgb_pal(uint32_t a, uint32_t b, int t)
-{
-    uint32_t out = 0xff000000u;
-    for (int sh = 0; sh <= 16; sh += 8) {
-        const int ca = (int)((a >> sh) & 255), cb = (int)((b >> sh) & 255);
-        out |= (uint32_t)((ca * (255 - t) + cb * t) / 255) << sh;
-    }
-    return out;
-}
-
-#define COL(role)    tg_ui_color(ui, TG_PAL_##role)
-#define C_PANE_ROW   COL(TILE)
-#define C_PANE_SEL   COL(SELECTION)
-#define C_PANE_CHIP  COL(CHIP)
-#define C_PANE_DIM   COL(RAIL_ROW)
-#define C_ACCENT     COL(ACCENT)
-#define C_ACCENT_INK COL(ACCENT_INK)
-#define C_TEXT       COL(TEXT)
-#define C_MUTED      COL(MUTED)
-#define C_DIM        mix_rgb_pal(COL(CARD), COL(MUTED), 150)
-#define C_LINE       COL(LINE)
-#define C_HIT_BG     mix_rgb_pal(COL(CARD), 0xff3ec46du, 40)
+#define C_PANE_ROW   0xff141f22u
+#define C_PANE_SEL   0xff1b2d30u
+#define C_PANE_CHIP  0xff19272au
+#define C_PANE_DIM   0xff0f1719u
+#define C_ACCENT     0xff5fd4c4u
+#define C_ACCENT_INK 0xff062320u
+#define C_TEXT       0xffe8f1f1u
+#define C_MUTED      0xffa3b5b7u
+#define C_DIM        0xff5d7073u
+#define C_LINE       0x28ffffffu
+#define C_HIT_BG     0xff132820u
 #define C_HIT_EDGE   0xff2f7a50u
-#define C_OFF        COL(OFF)
-
-/* Panel and row corners shrink with the theme's style (tg_ui_corner); 0 stays 0. */
-static void ui_rect(tg_ui *ui, int x, int y, int w, int h, int r, uint32_t argb)
-{
-    tg_ui_rect(ui, x, y, w, h, tg_ui_corner(ui, r), argb);
-}
-
-static void ui_outline(tg_ui *ui, int x, int y, int w, int h, int r, int width, uint32_t argb)
-{
-    tg_ui_outline(ui, x, y, w, h, tg_ui_corner(ui, r), width, argb);
-}
 
 static void draw_signal_bars(tg_ui *ui, int x, int y, int level, uint32_t col)
 {
-    const int r = tg_ui_corner(ui, 1);
     for (int i = 0; i < 4; i++) {
         int bh = 5 + i * 3;
-        ui_rect(ui, x + i * 5, y + 14 - bh, 3, bh, r, i < level ? col : C_OFF);
+        tg_ui_rect(ui, x + i * 5, y + 14 - bh, 3, bh, 1, i < level ? col : 0xff324245u);
     }
 }
 
@@ -388,12 +362,12 @@ static void draw_matrix_content(tg_ui *ui, const conf_t *c, const scan_t *sc, co
     /* 1. Top-left: Instant Last-Channel Quick Tune */
     const int has_last = c->mode || c->locked;
     const int top0_sel = focused && v->mat_row == -1 && v->mat_top == 0;
-    ui_rect(ui, PX, ay, w1, ah, 14, top0_sel ? C_PANE_SEL : C_PANE_ROW);
-    ui_outline(ui, PX, ay, w1, ah, 14, top0_sel ? 2 : 1, top0_sel ? C_ACCENT : C_LINE);
-    if (top0_sel) ui_rect(ui, PX + 2, ay + 10, 4, ah - 20, 2, C_ACCENT);
+    tg_ui_rect(ui, PX, ay, w1, ah, 14, top0_sel ? C_PANE_SEL : C_PANE_ROW);
+    tg_ui_outline(ui, PX, ay, w1, ah, 14, top0_sel ? 2 : 1, top0_sel ? C_ACCENT : C_LINE);
+    if (top0_sel) tg_ui_rect(ui, PX + 2, ay + 10, 4, ah - 20, 2, C_ACCENT);
     if (has_last) {
         const char *chip_txt = c->mode ? "live" : "last";
-        ui_rect(ui, PX + 16, ay + 16, 62, 30, 8, C_ACCENT);
+        tg_ui_rect(ui, PX + 16, ay + 16, 62, 30, 8, C_ACCENT);
         int cw0 = tg_ui_text_width(ui, TG_FONT_SMALL, chip_txt);
         tg_ui_text(ui, TG_FONT_SMALL, PX + 16 + (62 - cw0) / 2, ay + 13, chip_txt, C_ACCENT_INK);
         char last_lbl[40];
@@ -412,8 +386,8 @@ static void draw_matrix_content(tg_ui *ui, const conf_t *c, const scan_t *sc, co
 
     /* 2. Top-right: Band Page Switcher (Main 5 / More 5) */
     const int top1_sel = focused && v->mat_row == -1 && v->mat_top == 1;
-    ui_rect(ui, x2, ay, w2, ah, 14, top1_sel ? C_PANE_SEL : C_PANE_ROW);
-    ui_outline(ui, x2, ay, w2, ah, 14, top1_sel ? 2 : 1, top1_sel ? C_ACCENT : C_LINE);
+    tg_ui_rect(ui, x2, ay, w2, ah, 14, top1_sel ? C_PANE_SEL : C_PANE_ROW);
+    tg_ui_outline(ui, x2, ay, w2, ah, 14, top1_sel ? 2 : 1, top1_sel ? C_ACCENT : C_LINE);
     tg_ui_text(ui, TG_FONT_STRONG, x2 + 16, ay + 10, "‹", v->page == 1 || top1_sel ? C_ACCENT : C_MUTED);
     const char *bscope = v->page == 0 ? "Main 5" : "More 5";
     int bsw = tg_ui_text_width(ui, TG_FONT_STRONG, bscope);
@@ -454,16 +428,16 @@ static void draw_matrix_content(tg_ui *ui, const conf_t *c, const scan_t *sc, co
 
             uint32_t bg = !ok ? C_PANE_DIM : sel ? C_PANE_SEL : hit ? C_HIT_BG : C_PANE_ROW;
             uint32_t bd = !ok ? 0x14ffffffu : sel ? C_ACCENT : hit ? C_HIT_EDGE : last ? TG_UI_DOT_BLUE : C_LINE;
-            ui_rect(ui, cx, ry, cw, ch, 12, bg);
-            ui_outline(ui, cx, ry, cw, ch, 12, sel ? 3 : (last && ok) ? 2 : 1, bd);
-            if (sel) ui_rect(ui, cx + 2, ry + 10, 4, ch - 20, 2, C_ACCENT);
+            tg_ui_rect(ui, cx, ry, cw, ch, 12, bg);
+            tg_ui_outline(ui, cx, ry, cw, ch, 12, sel ? 3 : (last && ok) ? 2 : 1, bd);
+            if (sel) tg_ui_rect(ui, cx + 2, ry + 10, 4, ch - 20, 2, C_ACCENT);
 
             char name[8], freq[8];
             snprintf(name, sizeof name, "%c%d", ANALOG_BAND_LETTER[b], col + 1);
             snprintf(freq, sizeof freq, "%u", ANALOG_MHZ[b][col]);
             tg_ui_text(ui, TG_FONT_STRONG, cx + 12, ry + 6, name, !ok ? C_DIM : sel ? C_ACCENT : C_TEXT);
             if (hit) draw_signal_bars(ui, cx + cw - 28, ry + 16, bars, TG_UI_DOT_GREEN);
-            else if (last && ok) ui_rect(ui, cx + cw - 18, ry + 16, 8, 8, 4, TG_UI_DOT_BLUE);
+            else if (last && ok) tg_ui_rect(ui, cx + cw - 18, ry + 16, 8, 8, 4, TG_UI_DOT_BLUE);
             tg_ui_text(ui, TG_FONT_MONO, cx + 12, ry + 54, freq,
                        !ok ? 0xff3b494cu : sel ? C_TEXT : hit ? C_MUTED : C_DIM);
         }
@@ -472,13 +446,13 @@ static void draw_matrix_content(tg_ui *ui, const conf_t *c, const scan_t *sc, co
     /* 4. Selected cell detail strip */
     const int fy = gy + 5 * ch + 4 * rgap + 14;
     const int fh = 52;
-    ui_rect(ui, PX, fy, PW, fh, 12, C_PANE_CHIP);
-    ui_outline(ui, PX, fy, PW, fh, 12, 1, C_LINE);
+    tg_ui_rect(ui, PX, fy, PW, fh, 12, C_PANE_CHIP);
+    tg_ui_outline(ui, PX, fy, PW, fh, 12, 1, C_LINE);
     const int sb = v->mat_row >= 0 ? PAGE_BANDS[v->page][v->mat_row] : c->band;
     const int sc_ch = v->mat_row >= 0 ? v->mat_col : c->channel;
     const ent_t *se = scan_find(sc, sb, sc_ch);
     const uint32_t dot = (se && se->hit) ? TG_UI_DOT_GREEN : TG_UI_DOT_GREY;
-    ui_rect(ui, PX + 16, fy + 20, 12, 12, 6, dot);
+    tg_ui_rect(ui, PX + 16, fy + 20, 12, 12, 6, dot);
     char info[80];
     snprintf(info, sizeof info, "%c%d  ·  %u MHz  ·  %s", ANALOG_BAND_LETTER[sb], sc_ch + 1,
              ANALOG_MHZ[sb][sc_ch], analog_band_name(sb));
@@ -498,7 +472,7 @@ static void draw_matrix_content(tg_ui *ui, const conf_t *c, const scan_t *sc, co
 #define SPEC_STALE_MS 4000
 #define C_SPEC_BEST   0xff34f5a4u
 #define C_SPEC_HOT    0xffe5484du
-#define C_SPEC_PEAK   ((COL(TEXT) & 0x00ffffffu) | 0xd8000000u)
+#define C_SPEC_PEAK   0xd8ffffffu
 
 static int spec_db_to_y(int dbm, int y_top, int y_bot)
 {
@@ -507,7 +481,7 @@ static int spec_db_to_y(int dbm, int y_top, int y_bot)
     return y_top + (SPEC_DB_TOP - dbm) * (y_bot - y_top) / (SPEC_DB_TOP - SPEC_DB_BOT);
 }
 
-static uint32_t spec_bar_color(tg_ui *ui, int dbm, int is_best)
+static uint32_t spec_bar_color(int dbm, int is_best)
 {
     if (is_best) return C_SPEC_BEST;
     if (dbm <= -82) return C_ACCENT;
@@ -530,15 +504,15 @@ static void draw_spectrum_content(tg_ui *ui, const view_t *v)
     /* 1. Top status & cleanest-channel highlight strip */
     const int ay = TOP, ah = 62, gap = 14;
     const int w1 = 350, w2 = PW - w1 - gap, x2 = PX + w1 + gap;
-    ui_rect(ui, PX, ay, w1, ah, 14, C_PANE_ROW);
-    ui_outline(ui, PX, ay, w1, ah, 14, 1, C_LINE);
+    tg_ui_rect(ui, PX, ay, w1, ah, 14, C_PANE_ROW);
+    tg_ui_outline(ui, PX, ay, w1, ah, 14, 1, C_LINE);
     const uint32_t st_dot = is_live ? TG_UI_DOT_GREEN
                           : v->spec_state == SPEC_STATE_STARTING ? TG_UI_DOT_AMBER : C_SPEC_HOT;
     const char *st_title = is_live ? "Live Spectrum"
                          : v->spec_state == SPEC_STATE_STARTING ? "Starting…"
                          : v->spec_state == SPEC_STATE_STALE ? "Stopped" : "Sweep error";
     const int dot_pad = (ah - 12) / 2;
-    ui_rect(ui, PX + dot_pad, ay + dot_pad, 12, 12, 6, st_dot);
+    tg_ui_rect(ui, PX + dot_pad, ay + dot_pad, 12, 12, 6, st_dot);
     tg_ui_text(ui, TG_FONT_BODY, PX + dot_pad + 12 + 12, ay + 10, st_title, is_live ? C_TEXT : st_dot);
     char sw_s[32];
     if (is_live) {
@@ -552,14 +526,14 @@ static void draw_spectrum_content(tg_ui *ui, const view_t *v)
     int sww = tg_ui_text_width(ui, TG_FONT_SMALL, sw_s);
     tg_ui_text(ui, TG_FONT_SMALL, PX + w1 - sww - 12, ay + 15, sw_s, is_live ? C_ACCENT : C_MUTED);
 
-    ui_rect(ui, x2, ay, w2, ah, 14, best >= 0 ? C_HIT_BG : C_PANE_ROW);
+    tg_ui_rect(ui, x2, ay, w2, ah, 14, best >= 0 ? C_HIT_BG : C_PANE_ROW);
     /* The label is a left segment of the card: rounded on the left, square on the right. */
     const int clw = tg_ui_text_width(ui, TG_FONT_BODY, "Cleanest");
-    const int cl_w = clw + 24; /* 12 px each side leaves room for MHz at -100 dB. */
+    const int cl_w = clw + 24;          /* at -100 dB the line beside it keeps its MHz with the platform's newer font */
     const uint32_t cl_bg = best >= 0 ? C_SPEC_BEST : C_PANE_CHIP;
-    ui_rect(ui, x2, ay, cl_w, ah, 14, cl_bg);
-    ui_rect(ui, x2 + cl_w - 14, ay, 14, ah, 0, cl_bg);
-    ui_outline(ui, x2, ay, w2, ah, 14, best >= 0 ? 2 : 1, best >= 0 ? C_HIT_EDGE : C_LINE);
+    tg_ui_rect(ui, x2, ay, cl_w, ah, 14, cl_bg);
+    tg_ui_rect(ui, x2 + cl_w - 14, ay, 14, ah, 0, cl_bg);
+    tg_ui_outline(ui, x2, ay, w2, ah, 14, best >= 0 ? 2 : 1, best >= 0 ? C_HIT_EDGE : C_LINE);
     tg_ui_text(ui, TG_FONT_BODY, x2 + (cl_w - clw) / 2, ay + 10, "Cleanest", best >= 0 ? C_ACCENT_INK : C_MUTED);
     const int bx = x2 + cl_w + 14;
     const int bmax = x2 + w2 - 12 - bx;
@@ -579,11 +553,11 @@ static void draw_spectrum_content(tg_ui *ui, const view_t *v)
     /* 2. Frequency-sorted histogram card */
     const int cy = ay + ah + 14;
     const int ch_h = 544;
-    ui_rect(ui, PX, cy, PW, ch_h, 14, C_PANE_ROW);
-    ui_outline(ui, PX, cy, PW, ch_h, 14, 1, C_LINE);
+    tg_ui_rect(ui, PX, cy, PW, ch_h, 14, C_PANE_ROW);
+    tg_ui_outline(ui, PX, cy, PW, ch_h, 14, 1, C_LINE);
 
     /* Compact legend on top-right of chart (drawn first so subtitle knows exact available width) */
-    const struct { const char *lbl; uint32_t col; } LEG[] = {
+    static const struct { const char *lbl; uint32_t col; } LEG[] = {
         { "Clean", C_SPEC_BEST }, { "Quiet", C_ACCENT }, { "Busy", TG_UI_DOT_AMBER }, { "Strong", C_SPEC_HOT },
     };
     int lx = PX + PW - 18;
@@ -592,7 +566,7 @@ static void draw_spectrum_content(tg_ui *ui, const view_t *v)
         lx -= lw;
         tg_ui_text(ui, TG_FONT_SMALL, lx, cy + 8, LEG[i].lbl, C_MUTED);
         lx -= 16;
-        ui_rect(ui, lx, cy + 20, 10, 10, 3, LEG[i].col);
+        tg_ui_rect(ui, lx, cy + 20, 10, 10, 3, LEG[i].col);
         if (i > 0) lx -= 14;
     }
     const int sub_max = lx - 16 - (PX + 18);
@@ -639,12 +613,12 @@ static void draw_spectrum_content(tg_ui *ui, const view_t *v)
     const int bar_w = slot_w > gap_x ? slot_w - gap_x : 1;
     const int start_x = px0 + (plot_w - slot_w * n) / 2;
     for (int i = 0; i < n; i++)
-        ui_rect(ui, start_x + i * slot_w + gap_x / 2, py0 + 8, bar_w, (py1 - 6) - (py0 + 8), 3, C_PANE_DIM);
+        tg_ui_rect(ui, start_x + i * slot_w + gap_x / 2, py0 + 8, bar_w, (py1 - 6) - (py0 + 8), 3, C_PANE_DIM);
 
     static const int GRIDS[] = { -30, -50, -70, -90 };
     for (unsigned g = 0; g < sizeof GRIDS / sizeof GRIDS[0]; g++) {
         const int gy = spec_db_to_y(GRIDS[g], py0 + 8, py1 - 6);
-        ui_rect(ui, px0, gy, px1 - px0, 1, 0, C_LINE);
+        tg_ui_rect(ui, px0, gy, px1 - px0, 1, 0, C_LINE);
         char gl[12];
         snprintf(gl, sizeof gl, "%d", GRIDS[g]);
         int gw = tg_ui_text_width(ui, TG_FONT_SMALL, gl);
@@ -657,21 +631,21 @@ static void draw_spectrum_content(tg_ui *ui, const view_t *v)
         for (int i = 0; i < n; i++) {
             const int x = start_x + i * slot_w + gap_x / 2;
             if (i == sel) {
-                ui_rect(ui, x - 2, py0 + 2, bar_w + 4, (py1 - py0) - 4, 4, C_PANE_SEL);
-                ui_outline(ui, x - 2, py0 + 2, bar_w + 4, (py1 - py0) - 4, 4, 2, C_ACCENT);
+                tg_ui_rect(ui, x - 2, py0 + 2, bar_w + 4, (py1 - py0) - 4, 4, C_PANE_SEL);
+                tg_ui_outline(ui, x - 2, py0 + 2, bar_w + 4, (py1 - py0) - 4, 4, 2, C_ACCENT);
             }
             if (sp->valid[i]) {
                 const int y = spec_db_to_y(sp->dbm[i], py0 + 8, py1 - 6);
                 int bh = (py1 - 6) - y;
                 if (bh < 5) bh = 5;
-                ui_rect(ui, x, py1 - 6 - bh, bar_w, bh, 3, is_live ? spec_bar_color(ui, sp->dbm[i], i == best) : C_DIM);
+                tg_ui_rect(ui, x, py1 - 6 - bh, bar_w, bh, 3, is_live ? spec_bar_color(sp->dbm[i], i == best) : C_DIM);
                 const int py = spec_db_to_y(sp->peak[i], py0 + 8, py1 - 6);
-                if (py <= y - 5) ui_rect(ui, x, py, bar_w, 2, 1, is_live ? C_SPEC_PEAK : C_MUTED);
-                if (i == best) ui_rect(ui, x + bar_w / 2 - 1, py0 + 44, 2, y - (py0 + 44) - 4, 1, 0x7034f5a4u);
+                if (py <= y - 5) tg_ui_rect(ui, x, py, bar_w, 2, 1, is_live ? C_SPEC_PEAK : C_MUTED);
+                if (i == best) tg_ui_rect(ui, x + bar_w / 2 - 1, py0 + 44, 2, y - (py0 + 44) - 4, 1, 0x7034f5a4u);
             } else {
-                ui_rect(ui, x, py1 - 10, bar_w, 4, 2, C_DIM);
+                tg_ui_rect(ui, x, py1 - 10, bar_w, 4, 2, C_DIM);
             }
-            if (is_live && i == sp->cursor) ui_rect(ui, x, py1 - 2, bar_w, 4, 2, TG_UI_DOT_BLUE);
+            if (is_live && i == sp->cursor) tg_ui_rect(ui, x, py1 - 2, bar_w, 4, 2, TG_UI_DOT_BLUE);
 
             /* Frequency axis ticks at well-spaced intervals + first/last slot */
             const int is_edge = (i == 0 || i == n - 1);
@@ -684,7 +658,7 @@ static void draw_spectrum_content(tg_ui *ui, const view_t *v)
                 if (tx < px0) tx = px0;
                 if (tx + fw > px1) tx = px1 - fw;
                 if (tx - last_tick_x >= 96 || i == 0) {
-                    ui_rect(ui, cx, py1 + 2, 1, 5, 0, C_DIM);
+                    tg_ui_rect(ui, cx, py1 + 2, 1, 5, 0, C_DIM);
                     tg_ui_text(ui, TG_FONT_MONO, tx, py1 + 10, fl, i == sel ? C_TEXT : C_DIM);
                     last_tick_x = tx + fw;
                 }
@@ -700,7 +674,7 @@ static void draw_spectrum_content(tg_ui *ui, const view_t *v)
             if (!mark_hit && !mark_best && !mark_cl) continue;
             const int x = start_x + i * slot_w + gap_x / 2;
             const uint32_t mcol = mark_hit ? TG_UI_DOT_GREEN : mark_best ? C_SPEC_BEST : TG_UI_DOT_AMBER;
-            ui_rect(ui, x + (bar_w > 6 ? 2 : 0), py0 + 4, bar_w > 6 ? bar_w - 4 : bar_w, 6, 3, mcol);
+            tg_ui_rect(ui, x + (bar_w > 6 ? 2 : 0), py0 + 4, bar_w > 6 ? bar_w - 4 : bar_w, 6, 3, mcol);
             char tl[8];
             snprintf(tl, sizeof tl, "%c%d", ANALOG_BAND_LETTER[sp->band[i]], sp->ch[i] + 1);
             const int tw = tg_ui_text_width(ui, TG_FONT_SMALL, tl);
@@ -709,8 +683,8 @@ static void draw_spectrum_content(tg_ui *ui, const view_t *v)
             if (px_tag < px0) px_tag = px0;
             if (px_tag + pw_tag > px1) px_tag = px1 - pw_tag;
             if (px_tag >= last_tag_x + 6) {
-                ui_rect(ui, px_tag, py0 + 14, pw_tag, 28, 6, 0xd80d1618u);
-                ui_outline(ui, px_tag, py0 + 14, pw_tag, 28, 6, 1, mcol);
+                tg_ui_rect(ui, px_tag, py0 + 14, pw_tag, 28, 6, 0xd80d1618u);
+                tg_ui_outline(ui, px_tag, py0 + 14, pw_tag, 28, 6, 1, mcol);
                 tg_ui_text(ui, TG_FONT_SMALL, px_tag + 6, py0 + 10, tl, mcol);
                 last_tag_x = px_tag + pw_tag;
             }
@@ -720,15 +694,15 @@ static void draw_spectrum_content(tg_ui *ui, const view_t *v)
     /* 3. Selected channel detail strip (same position and style as Matrix tab) */
     const int fy = cy + ch_h + 14;
     const int fh = 52;
-    ui_rect(ui, PX, fy, PW, fh, 12, C_PANE_CHIP);
-    ui_outline(ui, PX, fy, PW, fh, 12, 1, C_LINE);
+    tg_ui_rect(ui, PX, fy, PW, fh, 12, C_PANE_CHIP);
+    tg_ui_outline(ui, PX, fy, PW, fh, 12, 1, C_LINE);
     if (n > 0) {
         const int sb = sp->band[sel], sch = sp->ch[sel], sf = sp->freq[sel];
         const int sel_hit = sp->hit[sel] != 0;
         const uint32_t dot = sel == best ? C_SPEC_BEST
                            : sel_hit ? TG_UI_DOT_GREEN
-                           : sp->valid[sel] ? spec_bar_color(ui, sp->dbm[sel], 0) : TG_UI_DOT_GREY;
-        ui_rect(ui, PX + 16, fy + 20, 12, 12, 6, dot);
+                           : sp->valid[sel] ? spec_bar_color(sp->dbm[sel], 0) : TG_UI_DOT_GREY;
+        tg_ui_rect(ui, PX + 16, fy + 20, 12, 12, 6, dot);
 
         char sig[48];
         if (sp->valid[sel]) snprintf(sig, sizeof sig, "Now %d dB · Peak %d dB", sp->dbm[sel], sp->peak[sel]);
@@ -754,7 +728,7 @@ static void draw_spectrum_content(tg_ui *ui, const view_t *v)
             const int tx = PX + 38 + ch_w + rest_w + 10;
             if (tx + tag_w <= sig_x - 12) {
                 const uint32_t tcol = sel_hit ? TG_UI_DOT_GREEN : C_SPEC_BEST;
-                ui_rect(ui, tx, fy + 11, tag_w, 30, 8, tcol);
+                tg_ui_rect(ui, tx, fy + 11, tag_w, 30, 8, tcol);
                 tg_ui_text(ui, TG_FONT_SMALL, tx + (tag_w - tag_tw) / 2, fy + 8, tag_txt, C_ACCENT_INK);
             }
         }
@@ -763,7 +737,6 @@ static void draw_spectrum_content(tg_ui *ui, const view_t *v)
 
 static void draw(tg_ui *ui, const conf_t *c, const scan_t *sc, const list_t *l, const view_t *v)
 {
-    tg_ui_load_palette(ui);
     static char label[SCAN_MAX + 1][32], detail[SCAN_MAX + 1][48];
     static char status[64], search_detail[48], channel[16], more[24], hits_val[16];
     tg_ui_item items[SCAN_MAX + 4];

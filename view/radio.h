@@ -56,8 +56,10 @@ void radio_gain_again(int db);          /* with a new window even if it is the g
 /* The oldest frame not taken yet (NULL after timeout_ms); valid until radio_done(). */
 radio_frame_t *radio_next(int timeout_ms);
 #if TG_TUNE_LAYOUT == 2
-#define RADIO_FIRST_MS  4000            /* a stream's first frame: the hook may change the bandwidth, tune and begin again before it */
+#define RADIO_START_MS  8000            /* a stream's first answer: the hook may change the bandwidth and tune, 4 s at the most, and try again */
+#define RADIO_FIRST_MS  RADIO_START_MS  /* so long the search waits for a stream's first frame */
 #else
+#define RADIO_START_MS  1000
 #define RADIO_FIRST_MS  300
 #endif
 void radio_done(void);

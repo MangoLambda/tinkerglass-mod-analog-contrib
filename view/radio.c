@@ -32,10 +32,8 @@ typedef struct { uint32_t magic, cmd, status, len; } rsp_t;
 #define CHUNK 64u                       /* frames per request, 34 ms; the next one is sent ahead */
 #define APPLIED 8u                      /* frames after a gapless change's write by which its gain is in the samples (2 to 7 measured) */
 #if TG_TUNE_LAYOUT == 2
-#define START_MS 8000                   /* a stream's first answer: the hook may change the bandwidth and tune, 4 s at the most, and try again */
 #define ANSWER_MS 5000                  /* a tune by way of the channel beside it: 3.3 s at the most */
 #else
-#define START_MS 1000
 #define ANSWER_MS 3000
 #endif
 #define SMALL_URBS 64                    /* of IQP_SMALL_URB: 67 ms */
@@ -537,7 +535,7 @@ static int take_frame(unsigned bytes) {
 static int chunk(const req_t *q, const req_t *next) {
     rsp_t r;
     struct iqp_stats st;
-    R.wait = q->a[3] & IQP_F_CONTINUE ? 1000 : START_MS;
+    R.wait = q->a[3] & IQP_F_CONTINUE ? 1000 : RADIO_START_MS;
     const int got = read_exact(&r, sizeof r);
     R.wait = 1000;
     if (got < 0 || r.magic != MAGIC || r.cmd != CMD_IQ_STREAM_PACKED || !r.len) return -1;

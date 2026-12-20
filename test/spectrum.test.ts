@@ -247,7 +247,7 @@ int main(void) {
   /* 6. The first two streams begin late (a change of bandwidth, another try): not a deaf radio, and both channels are measured */
   if (analog_spec_rx_open(&rx, root, 0xffffull) < 0) { printf("FAIL rx6 open\\n"); return 1; }
   g_drain_rx = &rx; g_have_latest = 0; memset(&g_latest, 0, sizeof g_latest);
-  stop = 0; g_tunes = 0; g_fail_mhz = 0; g_late_tunes = 2; g_late_ms = 3500;
+  stop = 0; g_tunes = 0; g_fail_mhz = 0; g_late_tunes = 2; g_late_ms = 7500;
   g_stop_ptr = &stop;
   g_stop_after_tunes = 34;
   r = scan_live(status, 1, 0xffffull, &stop);
@@ -255,8 +255,8 @@ int main(void) {
   g_drain_rx = NULL;
   g_stop_ptr = NULL;
   analog_spec_rx_close(&rx);
-  if (r != 0 || !g_have_latest || !g_latest.valid[0]) {
-    printf("FAIL late start: r=%d have=%d valid=%d\\n", r, g_have_latest, g_latest.valid[0]);
+  if (r != 0 || !g_have_latest || !g_latest.valid[0] || !g_latest.valid[1]) {
+    printf("FAIL late start: r=%d have=%d valid=%d %d\\n", r, g_have_latest, g_latest.valid[0], g_latest.valid[1]);
     return 1;
   }
 #endif

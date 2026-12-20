@@ -55,6 +55,11 @@ void radio_gain(int db);
 void radio_gain_again(int db);          /* with a new window even if it is the gain last asked for: the radio has changed it since */
 /* The oldest frame not taken yet (NULL after timeout_ms); valid until radio_done(). */
 radio_frame_t *radio_next(int timeout_ms);
+#if TG_TUNE_LAYOUT == 2
+#define RADIO_FIRST_MS  4000            /* a stream's first frame: the hook may change the bandwidth, tune and begin again before it */
+#else
+#define RADIO_FIRST_MS  300
+#endif
 void radio_done(void);
 /* From now on every frame goes to `take` in the radio's own thread, as soon as it is there and without a copy; it is valid until
  * `take` returns. NULL when the stream has ended. One thread less to wake, 7600 times a second with small pieces */

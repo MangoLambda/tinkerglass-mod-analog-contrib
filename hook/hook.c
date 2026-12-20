@@ -1617,7 +1617,7 @@ COLD static uint32_t pk_probe_dup2(uint32_t base)
 
 #if PK_N3
 static uint32_t g_pk_dup2;      /* 1: the ring has every sample twice, as the antennas' delays differ (pk_cal_align); 2: no good start (n3_clean) */
-/* A start on the channel asked for, held, with the bandwidth, whose samples all come once; 0: not in three tries. The samples keep what the
+/* A start on the channel asked for, held, with the bandwidth, whose samples come, and all once; 0: not in three tries. The samples keep what the
  * window has, so each try takes a new one, by way of the channel beside it. twice: only four antennas' samples can come so */
 COLD static int n3_clean(uint32_t base, uint32_t ant_mask, uint32_t flags, uint32_t twice)
 {
@@ -1627,7 +1627,7 @@ COLD static int n3_clean(uint32_t base, uint32_t ant_mask, uint32_t flags, uint3
             if (is_valid_nf(nf) && tune_5g_sync(n3_beside(nf), NULL) == n3_beside(nf)) (void)tune_5g_sync(nf, NULL);
             pk_start(base, ant_mask, flags);
         }
-        g_pk_dup2 = twice ? pk_probe_dup2(base) : 0u;
+        g_pk_dup2 = pk_probe_dup2(base) & (twice ? 3u : 2u);
         if (!g_pk_dup2 && n3_held() && tune_cur_nf() == nf && ((bw != 4u && bw != 5u) || n3_slot_bw(REG32(TUNE_SCAN_BW), 1u) == bw)) return 1;
     }
     g_pk_dup2 |= 2u;

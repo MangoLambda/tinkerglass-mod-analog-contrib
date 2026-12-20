@@ -117,7 +117,7 @@ Not tried: several transmitters on the air (with the amplifiers always on, a str
 - The picture starts about a second after a channel change, up to about 10 s when the radio has to start first. The first
   picture after that takes some 0.3 s more: changes of bandwidth, receivers and antenna modes count from the second receive
   window on, and the hook waits for it. Before 2026-12-12 it did not, and a first picture could run on two antennas only.
-- PAL is tested with synthetic signals only.
+- PAL was developed on synthetic signals; with real cameras it is confirmed by pilots' reports, not by measurements.
 - From the camera to the eye it took about 27 ms, about 6 ms more than a Skyzone 04X Pro with the same camera (NTSC; filmed
   at 240 fps before 2026-12-18; the goggles' own part has become about a millisecond shorter since, by its own clocks).
 - Three to four seconds after a picture begins the panel blinks, sometimes a few times: it is set to the camera's rate.
@@ -140,7 +140,8 @@ The measurements in the other chapters are the Goggles 3's.
 
 On one Goggles N3 with one NTSC transmitter (2026-12-19): in flight at 10 MHz (one stream of 23 minutes) and at 20 MHz (some
 minutes), no restart of the radio, no sample lost; recordings, and going between O4 with an aircraft and analog. On a weak
-signal 10 MHz looked a little better to the pilot and 20 MHz had the better colours. Not validated: PAL with a camera, another N3.
+signal 10 MHz looked a little better to the pilot and 20 MHz had the better colours. Other pilots flew it on their own N3s, with PAL
+cameras too, and reported no problems (2026-12-20).
 
 ## How it works
 

@@ -403,6 +403,16 @@ int main(void)
         stream.reject = 0; stream.writes = 0;
         stream.type = 0; select_mode(1); stream.type = 2; select_mode(0);
         CHECK(!M.restore && stream.writes == 1 && stream.type == 2, "another owner changed the source: give up immediately");
+        /* the pilot turns DJI's Camera View Recording off while in analog (seen on the goggles: no file) */
+        stream.type = 1; select_mode(1); stream.type = 0;
+        rec_fail = 0; rec_starts = 0;
+        CHECK(record_press(BY_RC, 0) && !rec_starts, "the source changed since: not started on wireless");
+        select_mode(1);
+        CHECK(rec_starts == 1 && stream.type == 1 && rec_state == RECORDING, "switched again, then started once");
+        CHECK(record_press(BY_RC, 0) && rec_state == IDLE, "and stopped");
+        F_SET(F.armed, 0); F_SET(F.pending, 0); rec_fail = 1;
+        select_mode(0);
+        CHECK(stream.type == 0 && !source_owed(), "the pilot's new setting is back in O4");
         stream.type = 0; stream.unacknowledged = 1;
         select_mode(1);
         CHECK(M.ready && stream.type == 1 && source_owed(), "read back even after a failed notification");

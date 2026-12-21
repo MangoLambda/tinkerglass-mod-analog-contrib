@@ -429,7 +429,11 @@ int record_press(int trigger, int long_press)
     if (want) {
         pthread_mutex_lock(&g_rate);
         if (!stock_ui_analog()) { pthread_mutex_unlock(&g_rate); return 0; }
-        if (F_GET(M.instance) && !F_GET(M.ready)) {
+        /* DJI's "Camera View Recording" can be turned off during analog: the worker switches again, then starts */
+        void **instance = F_GET(M.instance);
+        int from;
+        if (instance && *instance && F_GET(M.ready) && s == IDLE && !M.get(*instance, &from) && from == SOURCE_WIRELESS) F_SET(M.ready, 0);
+        if (instance && !F_GET(M.ready)) {
             const int64_t now = now_ns(CLOCK_MONOTONIC);
             M.trigger = trigger;
             F_SET(M.until, F_GET(M.until) > now ? 0 : now + 1000000000LL);

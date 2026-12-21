@@ -219,6 +219,8 @@ static struct {
     int (*get)(void *, int *);
     _Bool (*set)(void *, int, _Bool);
     int ready;                          /* analog starts may use the panel */
+    int64_t until;                      /* one early REC, canceled by another press or leaving analog */
+    int trigger;                        /* under g_rate */
     int restore, checked, fails, pause, analog;   /* worker only */
 } M;
 
@@ -250,6 +252,8 @@ static void source_done(void)
     unlink(g_source_note);
 }
 
+static void panel_ready(void *rm);
+
 static void source_step(int analog, void *rm)
 {
     void **instance = F_GET(M.instance);
@@ -259,9 +263,10 @@ static void source_step(int analog, void *rm)
     const int ui = stock_ui_analog();
     if (!analog || !ui) {
         /* Close analog admission before inspecting starts already dispatched. */
-        if (F_GET(M.ready)) {
+        if (F_GET(M.ready) || F_GET(M.until)) {
             pthread_mutex_lock(&g_rate);
             F_SET(M.ready, 0);
+            F_SET(M.until, 0);
             pthread_mutex_unlock(&g_rate);
         }
         if (analog || !M.restore) return;
@@ -269,7 +274,9 @@ static void source_step(int analog, void *rm)
     if (analog != ui || F_GET(M.ready)) return;
     if (M.pause > 0) { M.pause--; return; }
     void *ms = *instance;
-    if (!rm || !ms || start_pending() || state_of(rm) != IDLE) return;
+    if (!rm) return;
+    if (start_pending() || state_of(rm) != IDLE) { F_SET(M.until, 0); return; }
+    if (!ms) return;
 
     const int want = analog ? SOURCE_PANEL : SOURCE_WIRELESS;
     int from, actual;
@@ -295,9 +302,9 @@ static void source_step(int analog, void *rm)
         }
         TG_LOG(H, TG_INFO, "recording: stream source %d -> %d", from, want);
     }
-    if (!analog) source_done();
     M.fails = 0;
-    F_SET(M.ready, analog);
+    if (analog) panel_ready(rm);
+    else source_done();
     return;
 
 retry:
@@ -326,7 +333,7 @@ int record_wanted(int trigger, int long_press, int running)
     return !running;
 }
 
-static int state(void) { return R.get ? R.state(R.get()) : IDLE; }
+static int state(void) { return R.get ? state_of(R.get()) : IDLE; }
 int record_runs(void) { int s = state(); return s == STARTING || s == RECORDING; }
 
 /* The worker gives DJI's rate back while the recorder is idle and no start of ours waits; the press thread sets the
@@ -340,6 +347,7 @@ static void rate_step(void *rm)
     pthread_mutex_lock(&g_rate);
     const int64_t pending = F_GET(F.pending);
     if (pending && pending == before && (s != IDLE || now_ns(CLOCK_MONOTONIC) - pending > TG_RECORD_SETTLE_MS * 1000000LL)) F_SET(F.pending, 0);
+    if (s == IDLE && !start_pending()) F_SET(g_ours, 0);   /* DJI ended it without a press */
     if (!rate_change(rm, 0, 0, s == IDLE, start_pending())) P.fails = 0;
     else if (++P.fails >= RATE_TRIES) {         /* each call is read back first: one that did not take counts */
         TG_LOG(H, TG_WARN, "recording: the frame rate does not change; again in %d s", RATE_PAUSE / 4);
@@ -366,27 +374,19 @@ static void capture_step(void *rm, int analog)
     pthread_mutex_unlock(&g_rate);
 }
 
-int record_press(int trigger, int long_press)
+/* Under g_rate, before handing an analog start to DJI. */
+static void prepare_start(void *rm)
 {
-    if (!R.get || !stock_ui_analog()) return 0;
-    int s = state(), want = s == STOPPING ? -1 : record_wanted(trigger, long_press, record_runs());
-    if (want < 0) return 1;
-    if (want) {
-        pthread_mutex_lock(&g_rate);
-        if (!stock_ui_analog()) { pthread_mutex_unlock(&g_rate); return 0; }
-        if (F_GET(M.instance) && !F_GET(M.ready)) {
-            pthread_mutex_unlock(&g_rate);
-            TG_LOG(H, TG_WARN, "recording: waiting for the panel source");
-            return 1;
-        }
-        __atomic_add_fetch(&F.dispatching, 1, __ATOMIC_ACQ_REL);
-        const int standard = F_GET(F.standard);
-        P.known = 0;                    /* DJI's changes with the O4 stream */
-        rate_change(R.get(), 1, standard, 1, 1);
-        capture_start(R.get(), standard);
-        pthread_mutex_unlock(&g_rate);
-    }
-    int r = want ? R.start(R.get()) : R.stop(R.get());
+    __atomic_add_fetch(&F.dispatching, 1, __ATOMIC_ACQ_REL);
+    const int standard = F_GET(F.standard);
+    P.known = 0;                    /* DJI's changes with the O4 stream */
+    rate_change(rm, 1, standard, 1, 1);
+    capture_start(rm, standard);
+}
+
+static void dispatch_record(void *rm, int trigger, int s, int want)
+{
+    int r = want ? R.start(rm) : R.stop(rm);
     if (r == 0) F_SET(g_ours, want);
     /* a start that never began recording is replaced; one whose files wait for their times is not */
     if (r == 0 && want && (!F_GET(F.armed) || (!F_GET(F.seen) && !F_GET(F.t1)))) {
@@ -403,6 +403,43 @@ int record_press(int trigger, int long_press)
         pthread_mutex_unlock(&g_rate);
     }
     TG_LOG(H, r ? TG_WARN : TG_INFO, "recording: %s (trigger %d, was %d): %d", want ? "start" : "stop", trigger, s, r);
+}
+
+/* Deliver a fresh press as a start, never as a toggle that could stop a later recording. */
+static void panel_ready(void *rm)
+{
+    const int idle = state_of(rm) == IDLE;
+    pthread_mutex_lock(&g_rate);
+    const int trigger = M.trigger;
+    const int start = F_GET(M.until) > now_ns(CLOCK_MONOTONIC) && idle && !start_pending() && stock_ui_analog();
+    F_SET(M.until, 0);
+    F_SET(M.ready, 1);
+    if (start) prepare_start(rm);
+    pthread_mutex_unlock(&g_rate);
+    if (start) dispatch_record(rm, trigger, IDLE, 1);
+}
+
+int record_press(int trigger, int long_press)
+{
+    if (!R.get || !stock_ui_analog()) return 0;
+    void *rm = R.get();
+    const int s = state_of(rm);
+    const int want = s == STOPPING ? -1 : record_wanted(trigger, long_press, s == STARTING || s == RECORDING);
+    if (want < 0 || !rm) return 1;
+    if (want) {
+        pthread_mutex_lock(&g_rate);
+        if (!stock_ui_analog()) { pthread_mutex_unlock(&g_rate); return 0; }
+        if (F_GET(M.instance) && !F_GET(M.ready)) {
+            const int64_t now = now_ns(CLOCK_MONOTONIC);
+            M.trigger = trigger;
+            F_SET(M.until, F_GET(M.until) > now ? 0 : now + 1000000000LL);
+            pthread_mutex_unlock(&g_rate);
+            return 1;
+        }
+        prepare_start(rm);
+        pthread_mutex_unlock(&g_rate);
+    } else F_SET(M.until, 0);
+    dispatch_record(rm, trigger, s, want);
     return 1;
 }
 
@@ -537,6 +574,12 @@ static void retime_step(void *rm)
 
 void record_step(int analog, const char *status)
 {
+    /* Retire our stop before any source calls can let a subsequent O4 clip start. */
+    if (!analog && __atomic_exchange_n(&g_ours, 0, __ATOMIC_ACQ_REL) && record_runs()) {
+        const int r = R.stop(R.get());
+        if (r == 0) F_SET(F.t1, now_ns(CLOCK_MONOTONIC));
+        TG_LOG(H, TG_INFO, "recording: stopped with analog: %d", r);
+    }
     void *rm = manager();
     const char *standard = status ? strstr(status, "\nstandard=") : NULL;
     const int pal = standard && !strncmp(standard, "\nstandard=PAL\n", 14);
@@ -548,11 +591,6 @@ void record_step(int analog, const char *status)
     if (rm && F_GET(F.armed)) retime_step(rm);
     newest_step(rm, analog);
     source_step(analog, rm);
-    if (analog || !__atomic_exchange_n(&g_ours, 0, __ATOMIC_ACQ_REL)) return;
-    if (!record_runs()) return;
-    const int r = R.stop(R.get());
-    if (r == 0) F_SET(F.t1, now_ns(CLOCK_MONOTONIC));
-    TG_LOG(H, TG_INFO, "recording: stopped with analog: %d", r);
 }
 
 void record_start(const tg_host *host)

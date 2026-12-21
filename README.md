@@ -245,7 +245,8 @@ radio. After four failures, and on every way out, the radio is restarted with th
 **The stock UI.** The preload adds the ANALOG row (below), hides what belongs to O4, and passes the Record button to
 DJI's recorder. After boot the recorder can still be listening to the wireless feed. In analog that leaves the
 timer at `00:00` and creates no file. The worker switches the idle recorder to the display's write-back and
-checks the source before accepting an analog start. If it changed the source, it tries to restore wireless
+checks the source before starting an analog recording. An early REC waits up to one second for confirmation.
+A second press or leaving analog cancels it. If the mod changed the source, it tries to restore wireless
 once analog ends and the recorder is idle. It leaves other sources alone and gives up with a warning after
 three failed attempts. DJI handles manual and automatic O4 recording throughout. A recording that starts
 before restoration may include the OSD. The saved OSD setting stays as it was. If the required symbols are

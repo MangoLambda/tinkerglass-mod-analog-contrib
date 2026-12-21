@@ -96,11 +96,12 @@ static int fake_stale_stop(void *rm)
     F_SET(F.pending, now_ns(CLOCK_MONOTONIC));  /* a new start between the sample and the lock */
     return STOPPING;
 }
-static struct { int type, reads, writes, unreadable, reject, unacknowledged; } stream;
+static struct { int type, reads, writes, unreadable, reject, unacknowledged, start_o4, on_read; } stream;
 static int fake_stream_get(void *self, int *type)
 {
     CHECK(self == &stream, "read from DJI's existing manager");
     stream.reads++;
+    if (stream.on_read) rec_state = STARTING;
     if (stream.unreadable) return -1;
     *type = stream.type;
     return 0;
@@ -111,6 +112,7 @@ static _Bool fake_stream_set(void *self, int type, _Bool save)
     stream.writes++;
     if (stream.reject) return 0;
     stream.type = type;
+    if (stream.start_o4 && type == SOURCE_WIRELESS) rec_state = STARTING;
     return !stream.unacknowledged;
 }
 
@@ -339,6 +341,32 @@ int main(void)
         rm = fake_rec_get(); ms = NULL; select_mode(1);
         CHECK(!stream.reads && !stream.writes, "no recorder or no media service: wait");
         CHECK(record_press(BY_QUICK_BAR, 0) && !rec_starts, "an early press cannot start on wireless");
+        ms = &stream; stream.type = 1;
+        select_mode(1); select_mode(1);
+        CHECK(rec_starts == 1, "an early press reaches an already-selected panel exactly once");
+        select_mode(0); stream.type = 0;
+        fake_analog = 1;
+        record_press(BY_RC, 0); select_mode(0);
+        CHECK(!M.until, "leaving analog cancels a waiting press");
+        fake_analog = 1; record_press(BY_RC, 0); F_SET(M.until, 1);
+        select_mode(1); select_mode(0);
+        CHECK(rec_starts == 1, "an expired press never starts a later recording");
+        fake_analog = 1;
+        record_press(BY_RC, 0); record_press(BY_QUICK_BAR, 0);
+        select_mode(1);
+        CHECK(rec_starts == 1, "the second press cancels the first before confirmation");
+        rec_fail = 0;
+        CHECK(record_press(BY_RC, 0) && rec_state == RECORDING, "analog recording started");
+        select_mode(1);
+        rec_state = IDLE;              /* DJI stopped it without a press */
+        stream.start_o4 = 1; select_mode(0);
+        CHECK(rec_state == STARTING, "an O4 start during restoration never inherits the old stop");
+        stream.start_o4 = 0; rec_fail = 1; F_SET(F.armed, 0);
+        rec_state = IDLE; select_mode(1);
+        stream.writes = 0; stream.on_read = 1; select_mode(0);
+        CHECK(!stream.writes && rec_state == STARTING && M.restore, "O4 started during the source read: defer the write");
+        stream.on_read = 0; rec_state = IDLE; select_mode(0);
+        stream.writes = 0;
         ms = &stream; rec_state = RECORDING; select_mode(1);
         rec_state = IDLE; F_SET(F.pending, now_ns(CLOCK_MONOTONIC)); select_mode(1);
         CHECK(!stream.writes, "neither an O4 recording nor a pending start loses its source");

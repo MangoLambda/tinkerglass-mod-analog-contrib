@@ -413,6 +413,13 @@ int main(void)
         F_SET(F.armed, 0); F_SET(F.pending, 0); rec_fail = 1;
         select_mode(0);
         CHECK(stream.type == 0 && !source_owed(), "the pilot's new setting is back in O4");
+        rec_starts = 0; fake_analog = 1; record_press(BY_RC, 0);
+        CHECK(F_GET(M.until), "REC held for a source check");
+        stream.on_read = 1; select_mode(1);
+        CHECK(!F_GET(M.until) && !M.ready, "busy during the source read cancels the held press");
+        stream.on_read = 0; rec_state = IDLE; select_mode(1);
+        CHECK(M.ready && !rec_starts, "becoming idle again cannot replay that press");
+        select_mode(0);
         stream.type = 0; stream.unacknowledged = 1;
         select_mode(1);
         CHECK(M.ready && stream.type == 1 && source_owed(), "read back even after a failed notification");

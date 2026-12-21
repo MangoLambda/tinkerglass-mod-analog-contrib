@@ -284,7 +284,8 @@ static void source_step(int analog, void *rm)
     if (!analog && from != SOURCE_PANEL) { source_done(); return; }
     if (analog && from != SOURCE_PANEL && from != SOURCE_WIRELESS) goto retry;
     if (from != want) {
-        if (state_of(rm) != IDLE || analog != stock_ui_analog()) return;
+        if (state_of(rm) != IDLE) { F_SET(M.until, 0); return; }
+        if (analog != stock_ui_analog()) return;
         if (analog && !M.restore) {
             char boot[64];
             boot_id(boot, sizeof boot);

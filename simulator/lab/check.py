@@ -10,6 +10,7 @@ import subprocess as sp
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import run
 import web
@@ -69,6 +70,16 @@ class Lab(unittest.TestCase):
         import replay_test
         replay_test.verify(self)
 
+    def test_repeat_stop(self):
+        session = web.Session()
+        tab = "0" * 32
+        self.assertTrue(session.update("/stay", tab))
+        self.assertTrue(session.update("/stop", tab))
+        self.assertFalse(session.update("/stay", tab))
+        # Stop launchers fall back to docker stop on any failed request.
+        self.assertTrue(session.update("/stop", tab))
+        self.assertTrue(session.stopping)
+
     def test_browser_runs(self):
         lab = web.Lab(self.temp, [])
         lab.binaries["upstream", "upstream"] = self.exe
@@ -89,12 +100,33 @@ class Lab(unittest.TestCase):
             self.assertEqual({r["case"] for r in cases},
                              {"ntsc-10-42", "ntsc-20-42", "pal-10-42", "pal-20-42"})
             self.assertTrue(all(r["changed"] == r["changed_matched"] == "0" and r["matched"] == "2" for r in cases))
+            # The tab must be able to show every case after the server exits.
+            self.assertEqual(batch["summaries"], {
+                tag: json.loads((root / tag / "summary.json").read_text()) for tag in batch["cases"]
+            })
+
+            # Failing the second case must not publish the first or disturb
+            # the previous successful matrix.
+            previous = set(lab.results.iterdir())
+            native_run = run.run
+
+            def fail_second(a, binary):
+                if a.mhz == 20:
+                    self.assertEqual(set(lab.results.glob("lab-*")), {root})
+                    raise OSError("second case failed")
+                return native_run(a, binary)
+
+            with patch.object(run, "run", fail_second), self.assertRaisesRegex(OSError, "second case"):
+                lab.execute(dict(request, matrix=True), upload)
+            self.assertEqual(set(lab.results.iterdir()), previous)
+
             upload.write_bytes(bytes([70, 90, 50, 255]) * 640 * 240)
             image = lab.execute(dict(request, source="image", save_iqp=True), upload)
             signal = self.temp / image["folder"] / "run" / "signal.iqp"
             replay = lab.execute(dict(request, source="capture", packing="derived"), signal)
             summary = self.temp / replay["folder"] / "run" / "summary.json"
             result = json.loads(summary.read_text())
+            self.assertEqual(replay["summaries"], {"run": result})
             self.assertEqual(result["changed"], 0)
             self.assertIsNone(result["A"]["all"]["y_mae"])
         with self.assertRaisesRegex(ValueError, "Incomplete media"):

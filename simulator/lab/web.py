@@ -120,24 +120,33 @@ class Lab:
             binary = self.root / "-".join(key)
             run.build(binary, a.trial, a.method)
             self.binaries[key] = binary
-        dest = Path(tempfile.mkdtemp(prefix="lab-", dir=self.results))
+        # Stage on the results volume so the entire run becomes visible in
+        # one rename. A hard stop can leave only a marked incomplete folder.
+        with tempfile.TemporaryDirectory(prefix=".incomplete-", dir=self.results) as staging:
+            dest = Path(tempfile.mkdtemp(prefix="lab-", dir=staging))
+            result = self._run_cases(data, a, self.binaries[key], dest)
+            dest.rename(self.results / dest.name)
+            return result
+
+    @staticmethod
+    def _run_cases(data, a, binary, dest):
+        summaries = {}
         if data.get("matrix"):
             if data["source"] != "chart":
                 raise ValueError("Select the moving chart for a matrix")
             import matrix
-            rows = []
             a.preview = 0
             a.save_iqp = False
             for a.pal in (False, True):
                 for a.mhz in (10, 20):
                     tag = f"{'pal' if a.pal else 'ntsc'}-{a.mhz}-{a.seed}"
                     a.out = dest / tag
-                    rows.append(matrix.summary(tag, run.run(a, self.binaries[key])))
-            matrix.write(dest, rows)
-            return {"folder": dest.name, "cases": [r["case"] for r in rows]}
-        a.out = dest / "run"
-        run.run(a, self.binaries[key])
-        return {"folder": dest.name, "cases": ["run"], "signal": a.save_iqp}
+                    summaries[tag] = run.run(a, binary)
+            matrix.write(dest, [matrix.summary(tag, result) for tag, result in summaries.items()])
+        else:
+            a.out = dest / "run"
+            summaries["run"] = run.run(a, binary)
+        return {"folder": dest.name, "cases": list(summaries), "signal": a.save_iqp, "summaries": summaries}
 
 
 class Session:
@@ -151,7 +160,9 @@ class Session:
     def update(self, action, tab):
         with self.guard:
             if self.stopping:
-                return False
+                # A repeat Stop acknowledges the same drain. The launcher
+                # only needs Docker's fallback if the helper cannot reach us.
+                return action == "/stop"
             now = time.monotonic()
             if action == "/stop":
                 self.stopping = True
@@ -224,8 +235,11 @@ class Handler(BaseHTTPRequestHandler):
                 "preview": bool(shutil.which("ffmpeg") or shutil.which("ffmpeg.exe")),
             }))
         target = (lab.results / path.lstrip("/")).resolve()
-        if target.is_relative_to(lab.results) and target.name in FILES and target.is_file():
-            return self.reply(200, FILES[target.name], target)
+        if target.is_relative_to(lab.results) and target.name in FILES:
+            # Only published runs are downloadable, even during a matrix run.
+            parts = target.relative_to(lab.results).parts
+            if parts and parts[0].startswith("lab-") and target.is_file():
+                return self.reply(200, FILES[target.name], target)
         self.send_error(404)
 
     def do_POST(self):
@@ -264,6 +278,10 @@ class Handler(BaseHTTPRequestHandler):
                         f.write(chunk)
                         length -= len(chunk)
                 result = lab.execute(data, upload)
+            # Deliver the folder and scores together while the run lock still
+            # protects this response. There may be no server for a follow-up GET.
+            if session and session.stopping:
+                result["stopping"] = True
             self.reply(200, "application/json", json.dumps(result))
         except (ValueError, KeyError, TypeError, OverflowError) as exc:
             self.reply(400, "text/plain", str(exc))

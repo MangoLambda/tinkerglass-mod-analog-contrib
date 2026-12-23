@@ -7,17 +7,22 @@ function status(message,error=false){
   $('status').classList.toggle('error',error);
 }
 
-function manageSession(player){
+function manageSession(player, isRunning){
   const tab=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
   let timer, stopped=false;
   const send=path=>fetch(path,{method:'POST',headers:{'X-Lab':tab},keepalive:true});
   function finish(){
+    if(stopped)return;
     stopped=true;
     clearInterval(timer);
     $('stop').hidden=true;
     player.shutdown();
-    document.querySelector('header').hidden=true;
-    document.querySelector('main').innerHTML='<section><h2>You can close this tab</h2><p>Saved reports stay in the results folder. Use the Start launcher to reopen Analog Lab.</p></section>';
+    // Keep the local scores and saved path, including a run still finishing.
+    document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());
+    document.querySelectorAll('header, #scope, .instruments, footer, #downloads, #reportPanel')
+      .forEach(el=>el.hidden=true);
+    if(isRunning()) $('endTitle').textContent='Finishing benchmark…';
+    $('sessionEnd').hidden=false;
   }
   async function stay(){
     if(stopped)return;
@@ -38,6 +43,7 @@ function manageSession(player){
   });
   addEventListener('pageshow',e=>{if(e.persisted&&!stopped)start();});
   start();
+  return finish;
 }
 
 function ready(el,event){
@@ -151,20 +157,17 @@ function displayScores(r) {
     }
   }
 
-let resultVersion = 0;
-async function results({folder,cases,signal}) {
+function results({folder,cases,signal,summaries}) {
   const nav = $('downloads'), select = $('cases');
   const root = '/' + folder + '/';
   select.replaceChildren();
   for (const name of cases) select.add(new Option(name,name));
   select.hidden = cases.length===1;
-  async function display() {
-    const version = ++resultVersion;
+  function display() {
+    $('timing').hidden=false;
+    displayScores(summaries[select.value]);
+    if (!$('sessionEnd').hidden) return;
     const base = root + select.value + '/';
-    const res = await fetch(base+'summary.json');
-    if (!res.ok) throw Error('Could not read the completed benchmark.');
-    const summary = await res.json();
-    if (version !== resultVersion) return;
     nav.replaceChildren();
     function link(url,label,open=false) {
       const a = document.createElement('a');
@@ -181,8 +184,6 @@ async function results({folder,cases,signal}) {
     link(base+'timing.csv','Timing CSV');
     if(signal) link(base+'signal.iqp','PHASE8');
     if(cases.length>1) link(root+'matrix.csv','Matrix CSV');
-    $('timing').hidden=false;
-    displayScores(summary);
     const report = $('report'), panel = $('reportPanel');
     report.removeAttribute('src');
     panel.ontoggle = () => {
@@ -190,13 +191,13 @@ async function results({folder,cases,signal}) {
     };
     if(panel.open) report.src=base+'report.html';
   }
-  select.onchange = () => display().catch(err=>status(err.message,true));
-  await display();
+  select.onchange = display;
+  display();
 }
 
 export function setupBenchmark(config, player) {
   let running = false;
-  if (config.autoStop) manageSession(player);
+  const finish = config.autoStop && manageSession(player, () => running);
   if (config.warnings.length) player.notify(config.warnings.join(' · '));
   function show(id, visible) {
     $(id).hidden = !visible;
@@ -273,7 +274,6 @@ export function setupBenchmark(config, player) {
     $('configure').disabled=true;
     form.querySelector('[type=submit]').disabled=true;
     sync();
-    ++resultVersion;
     $('timing').hidden=true;
     $('report').removeAttribute('src');
     status('Preparing input…');
@@ -284,14 +284,16 @@ export function setupBenchmark(config, player) {
       const response=await fetch('/run',{method:'POST',headers:{'X-Lab':JSON.stringify(data)},body:body||new Blob()});
       if(!response.ok) throw Error(await response.text());
       const result=await response.json();
-      await results(result);
+      if(result.stopping) finish();
       status(config.persistent ? 'Saved in simulator/results/'+result.folder : 'Complete. Save reports before stopping the lab.');
+      results(result);
       $('timing').scrollIntoView({block:'start'});
     } catch(err) {
       status(err.message,true);
       player.notify(err.message);
     } finally {
       running=false;
+      if(!$('sessionEnd').hidden) $('endTitle').textContent='You can close this tab';
       $('configure').disabled=false;
       form.querySelector('[type=submit]').disabled=false;
       sync();

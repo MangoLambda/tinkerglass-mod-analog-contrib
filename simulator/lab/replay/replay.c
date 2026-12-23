@@ -202,6 +202,23 @@ int replay_open_derived(const char *path) {
     return open_file(path, 20, 0, 1);
 }
 
+/* The viewer's antenna_join needs two samples to estimate the phase step.
+ * A singleton can use the previous corrected sample unless a gap intervened. */
+static int join_packet(uint8_t *phase, int n, int ant, int unbroken) {
+    antenna_join_t *j = &file.join;
+    if (n > 1) {
+        antenna_join(j, phase, n, ant, unbroken);
+        return n;
+    }
+    if (unbroken && ant != j->ant)
+        j->turn = (uint8_t)(j->last + j->step - phase[0]);
+    phase[0] = (uint8_t)(phase[0] + j->turn);
+    j->step = unbroken ? (uint8_t)(phase[0] - j->last) : 0;
+    j->ant = ant;
+    j->last = phase[0];
+    return n;
+}
+
 int replay_next(uint8_t *phase, uint32_t *lost) {
     if (!file.fp)
         return file.error[0] ? -1 : fail("no file open");
@@ -209,6 +226,7 @@ int replay_next(uint8_t *phase, uint32_t *lost) {
         return fail("missing output buffer");
     *lost = 0;
     int ant;
+    const int had_samples = file.read.have_samples;
     const int n = read_packet(lost, &ant);
     if (n <= 0)
         return n;
@@ -218,6 +236,7 @@ int replay_next(uint8_t *phase, uint32_t *lost) {
         return n;
     }
     uint8_t *raw = file.raw;
+    const int unbroken = !*lost && (n > 1 || had_samples);
     iqlp_t *lp = &file.lowpass;
     if (*lost)
         iqlp_reset(lp);
@@ -236,8 +255,7 @@ int replay_next(uint8_t *phase, uint32_t *lost) {
             float dc[2];
             offset_remove(phase + i, count, ant, 1, dc);
         }
-        antenna_join(&file.join, phase, n, ant, !*lost);
-        return n;
+        return join_packet(phase, n, ant, unbroken);
     case IQP_FMT_PH8X2:
         pair_phase(&file.pair, p, n, ant, file.phase_lut, raw);
         break;
@@ -261,6 +279,5 @@ int replay_next(uint8_t *phase, uint32_t *lost) {
     offset_map(raw, phase, n, ant);
     if (defer)
         offset_measure(raw, n, ant, 1, dc);
-    antenna_join(&file.join, phase, n, ant, !*lost);
-    return n;
+    return join_packet(phase, n, ant, unbroken);
 }

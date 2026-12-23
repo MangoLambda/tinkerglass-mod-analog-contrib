@@ -14,20 +14,30 @@ Install Docker Desktop or Docker Engine with Compose v2 and Linux containers. Cl
 | macOS | Double-click **Start Analog Lab.command** | **Stop Analog Lab.command** |
 | Linux | Open `start.sh` as a program or run `./start.sh` | Run `./stop.sh` |
 
-If needed, use `sh start.sh` and `sh stop.sh` on macOS or Linux. On Linux, start Docker Engine first if you use it instead of Docker Desktop. The launchers use your local Docker context.
+If needed, use `sh start.sh` and `sh stop.sh` on macOS or Linux. On Linux, start Docker Engine first if you use it instead of Docker Desktop. The launchers use your local Docker context. Compose publishes the lab on host loopback and uses a dedicated bridge with direct container-to-container traffic disabled.
 
 The first build downloads Debian, Python, GCC, Clang, LLD and FFmpeg. Later builds reuse Docker's cache. Installed experiments are discovered at startup. Docker assigns an available loopback port and the launcher opens the browser when the server is healthy. If no browser opens, run `docker port tinkerglass-analog-session 8765/tcp` and open the printed address with `http://`. The port can change after a restart. Launching again while the lab is running reopens that session.
 
 1. Try the Acadia clip. Adjust **Signal conditions**, pause, step, drag the wipe or inspect the clean reference. The experiment menu beside the logo shows **Baseline check** on a fresh clone. Matching pictures are expected.
 2. Select **Run benchmark**. The adjacent settings button controls intervals, bandwidth, clock drift, receiver methods, row budget, loss events and exports. A benchmark starts at the beginning of the input. Its first run compiles the selected receiver locally.
-3. Read quality scores and B minus A delay below the player. Expand **Playback and full report** or download the HTML, CSV or JSON files. Each run gets a new folder in `simulator/results/`. Reports can include preview footage and optional PHASE8 exports. Uploaded inputs are temporary.
+3. Read quality scores and B minus A delay below the player. Expand **Playback and full report** or download the HTML, CSV or JSON files. Each completed run gets a new folder in `simulator/results/`. A four-case comparison appears only after all four cases finish. Reports can include preview footage and optional PHASE8 exports. Uploaded inputs are temporary.
 
-Use **Stop lab** in the browser to stop all tabs, or close the last tab. The launcher session waits 15 seconds after a normal close so refreshing works. A crashed or suspended browser expires after three minutes without a heartbeat. If no browser connects, the timeout is five minutes. The lab lets active runs finish before exit. Docker removes the container, leaving results and cached images intact. The separate Stop launcher requests the same shutdown and falls back to stopping the lab container if its server is unreachable.
+Use **Stop lab** in the browser or the Stop launcher to end the session for all tabs. Repeated requests let the active benchmark finish. Keep the tab that started the run open to see its final scores and saved folder. For playback after shutdown, open the saved `report.html` directly.
 
+Closing the last tab also stops the lab after a 15-second grace period for refreshes. A crashed or suspended tab expires after three minutes without a heartbeat. If no browser connects, the timeout is five minutes. The Stop launcher falls back to stopping the container if the server is unreachable.
 
-Manual Compose sessions below stay up until stopped by their operator. Stop the launcher session before switching to manual development.
+Docker removes the launcher container. Saved results, the cached image and the empty project network remain. A hard interruption can leave a hidden `.incomplete-*` folder in `results/`. Only completed runs appear as `lab-*`.
 
-For local development run `docker compose up --build` from this folder and use `docker compose down` to remove the container. On Linux the launcher sets the container user to your UID and GID for writable results. For manual builds, create `results/` and export `LAB_USER="$(id -u):$(id -g)"` first. To run the test suite in a running container, use
+## Manual Compose sessions
+
+Stop the launcher session before switching to manual development. The launcher handles Linux file permissions automatically. For manual Linux builds, create `results/` and set the container user first.
+
+- With rootless Docker, use `export LAB_USER=0:0`. Container root maps to your unprivileged host user.
+- With a standard Linux Docker Engine, use `export LAB_USER="$(id -u):$(id -g)"`.
+
+Run `docker compose up --build` from this folder. Manual sessions stay up until you stop them with `docker compose down`, which removes the container and project network.
+
+To run the test suite in a running container, use
 
 ```sh
 docker compose exec lab python3 simulator/lab/check.py

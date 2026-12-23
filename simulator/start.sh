@@ -31,7 +31,12 @@ fi
 
 mkdir -p results
 if [ "$platform" = Linux ]; then
-    LAB_USER="$(id -u):$(id -g)"
+    # The results bind mount belongs to the host user, mapped to 0:0 by rootless Docker.
+    security=$(docker info --format '{{json .SecurityOptions}}')
+    case "$security" in
+        *'"name=rootless"'*) LAB_USER=0:0 ;;
+        *) LAB_USER="$(id -u):$(id -g)" ;;
+    esac
     export LAB_USER
 fi
 id=$(lab_id)

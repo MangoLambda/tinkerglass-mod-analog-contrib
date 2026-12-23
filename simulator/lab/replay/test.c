@@ -56,17 +56,49 @@ static void timing(void) {
     packet(65535, IQP_FMT_PHASE8 | IQP_FMT_PAUSE, 0, 15360, NULL, 0);
     packet(0, IQP_FMT_PHASE8, 4, 9, a, 4);
     packet(1, IQP_FMT_PHASE8 | 0x10, 4, 0, a, 4);
+    /* A split packet on the same antenna must retain the +8 rotation. */
+    uint8_t tail[] = {17, 19};
+    packet(2, IQP_FMT_PHASE8 | 0x10, 1, 0, tail, 1);
+    packet(3, IQP_FMT_PHASE8 | 0x10, 1, 0, tail + 1, 1);
+    packet(4, IQP_FMT_PHASE8, 4, 0, a, 4);
     assert(!fclose(fp));
     assert(!replay_open(path));
     assert(replay_next(out, &gap) == 4 && !gap && !memcmp(out, a, 4));
     assert(replay_next(out, &gap) == 4 && gap == 15369 && !memcmp(out, a, 4));
     assert(replay_next(out, &gap) == 4 && !gap && out[0] == 17 && out[3] == 23);
+    assert(replay_next(out, &gap) == 1 && !gap && out[0] == 25);
+    assert(replay_next(out, &gap) == 1 && !gap && out[0] == 27);
+    assert(replay_next(out, &gap) == 4 && !gap && out[0] == 29 && out[3] == 35);
     assert(!replay_next(out, &gap) && !gap);
     replay_close();
     assert(!replay_open_derived(path));
     assert(replay_next(out, &gap) == 4 && !gap && !memcmp(out, a, 4));
     assert(replay_next(out, &gap) == 4 && gap == 15369 && !memcmp(out, a, 4));
     assert(replay_next(out, &gap) == 4 && !gap && !memcmp(out, a, 4));
+    assert(replay_next(out, &gap) == 1 && out[0] == 17);
+    assert(replay_next(out, &gap) == 1 && out[0] == 19);
+    replay_close();
+}
+
+static void singletons(void) {
+    /* One antenna per PH8X2 packet. Exercise the multibyte join path too. */
+    uint8_t p[] = {0, 0, 0, 0, 11, 0};
+    begin();
+    packet(0, IQP_FMT_PH8X2 | 0x10, 1, 0, p, sizeof p);
+    p[4] = 14;
+    packet(1, IQP_FMT_PH8X2 | 0x10, 1, 0, p, sizeof p);
+    p[4] = 7;
+    packet(2, IQP_FMT_PH8X2, 1, 0, p, sizeof p);
+    p[4] = 21;
+    packet(3, IQP_FMT_PH8X2 | 0x10, 1, 5, p, sizeof p);
+    packet(4, IQP_FMT_PH8X2, 1, 0, p, sizeof p);
+    assert(!fclose(fp) && !replay_open(path));
+    assert(replay_next(out, &gap) == 1 && !gap && out[0] == 11);
+    assert(replay_next(out, &gap) == 1 && !gap && out[0] == 14);
+    assert(replay_next(out, &gap) == 1 && !gap && out[0] == 17);
+    /* After loss, keep the rotation but do not extrapolate across the gap. */
+    assert(replay_next(out, &gap) == 1 && gap == 5 && out[0] == 31);
+    assert(replay_next(out, &gap) == 1 && !gap && out[0] == 31);
     replay_close();
 }
 
@@ -264,6 +296,7 @@ int main(void) {
     int fd = mkstemp(path);
     assert(fd >= 0 && !close(fd));
     timing();
+    singletons();
     formats();
     cp();
     reset();

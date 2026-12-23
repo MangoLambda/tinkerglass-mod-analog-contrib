@@ -100,6 +100,20 @@ static void check_noise(int pal) {
     printf("%s passed. Estimated CNR at 20 dB input is %.2f dB.\n", pal ? "PAL" : "NTSC", cnr);
 }
 
+static void check_iq_reference(int pal) {
+    static uint32_t iq[4 * sizeof ph], clean[4 * sizeof ph];
+    const uint8_t *rgba = &image[0][0][0];
+    channel_init(pal, 42);
+    channel_field(rgba, ph, 60, 0, 0, 0, 1);
+    int n = channel_field(rgba, saved, 60, 0, 0, 0, 1);
+
+    /* Switch output modes mid-stream. The reference must advance with IQ. */
+    channel_init(pal, 42);
+    channel_field(rgba, ph, 60, 0, 0, 0, 1);
+    assert(channel_iq(rgba, iq, clean, 12, 0.4f, 0, 0, 1, 20) == n);
+    assert(!memcmp(channel_clean(), saved, n));
+}
+
 int main(void) {
     make_image();
     for (int pal = 0; pal <= 1; pal++) {
@@ -108,5 +122,6 @@ int main(void) {
         decode(pal, 12, 1);
         decode(pal, 7, 1);
         check_noise(pal);
+        check_iq_reference(pal);
     }
 }

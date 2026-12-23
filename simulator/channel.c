@@ -143,6 +143,7 @@ static void receive(const float *video, int n, uint8_t *ref, uint8_t *out,
         carrier += step;
         uint32_t delayed = channel.delay[(cursor - 5u) & 7] + rot;
         channel.delay[cursor & 7] = carrier;
+        ref[j] = (uint8_t)((carrier + 0x800000u) >> 24);
         if (iq) {
             /* Hold frequency between video samples. A pair of noise samples
              * has twice the variance before the receiver averages them. */
@@ -159,7 +160,6 @@ static void receive(const float *video, int n, uint8_t *ref, uint8_t *out,
             }
             continue;
         }
-        ref[j] = (uint8_t)((carrier + 0x800000u) >> 24);
         unsigned t = carrier >> 20, e = delayed >> 20;
         uint32_t r = random32();
         unsigned a = r >> 20;

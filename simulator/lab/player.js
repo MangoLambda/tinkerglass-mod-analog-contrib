@@ -885,6 +885,7 @@ async function boot() {
   $('guide').onclick = $('info').onclick = () => $('instructions').showModal();
   document.querySelectorAll('.close').forEach((b) => (b.onclick = () => b.closest('dialog').close()));
   document.addEventListener('keydown', (e) => {
+    if ($('scope').hidden) return;
     if (e.key === 'Escape') closeMenus();
     if (
       e.metaKey ||
@@ -931,6 +932,7 @@ async function boot() {
     $('experiments').append(button);
   }
   function route() {
+    if ($('scope').hidden) return;
     const key = location.hash.slice(1);
     selectExperiment(Object.hasOwn(experiments, key) ? key : 'upstream');
   }

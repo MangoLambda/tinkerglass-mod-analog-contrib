@@ -22,7 +22,7 @@ The upstream viewer's file loop reads `n` payload bytes. For formats with multip
 
 Opening a recording checks the entire file, rewinds it and resets DSP state. A read returns the packet's sample count and the total number of missing samples **before** it. Apply that gap once to each decoder. Empty packets carry their lost samples to the next packet. Sequence gaps, truncated packets, invalid sizes, mixed formats, a dangling gap at EOF and invalid preludes fail the run. The format contains no payload checksum. Well-formed sample corruption cannot always be detected.
 
-The lab uses upstream file-mode offset learning and antenna joins. A pause resets I/Q filter history. Its duration remains in the sample clock. Playback reaches EOF once and does not loop. The benchmark runs as fast as the host permits.
+The lab uses upstream file-mode offset learning and antenna joins. The upstream join helper skips one-sample packets, so the reader handles those locally. It applies the antenna rotation and estimates the phase step from the previous corrected sample when there is no gap. A pause resets I/Q filter history. Its duration remains in the sample clock. Playback reaches EOF once and does not loop. The benchmark runs as fast as the host permits.
 
 For a PHASE8 recording exported by this simulator, `replay_open_derived(path)` preserves the exact bytes already passed to the decoder. This explicitly skips a second offset correction and antenna join. Other formats are rejected. Raw and processed PHASE8 have the same packet header, so choose this mode only for a known processed stream.
 

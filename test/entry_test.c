@@ -737,6 +737,15 @@ int main(void)
     test_home(home, sizeof home, tuned, "", 0, 0, 0, 1);
     CHECK(strstr(home, "tone=red\nvalue=Failed\ndetail=Back to O4\n"), "the service gave up");
 
+    if (TG_CP_LAYOUT == 2) {
+        test_home(home, sizeof home, tuned, "state=blocked\n", 0, 0, 0, 1);
+        CHECK(strstr(home, "tone=red\nvalue=Power cycle required\ndetail=Radio recovery unconfirmed\n"),
+              "unverified stock or missing STOP takes precedence over a generic failure");
+        test_home(home, sizeof home, tuned, "state=recovery\n", 0, 0, 0, 1);
+        CHECK(strstr(home, "tone=amber\nvalue=Recovery pending\ndetail=Check O4 radio\n"),
+              "pending recovery must not advertise a return to O4");
+    }
+
     if (fails) { printf("%d FAILURE(S)\n", fails); return 1; }
     printf("entry_test: OK (freshness + armed + the entry table + tune)\n");
     return 0;

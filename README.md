@@ -69,6 +69,7 @@ In More > tinkerglass > Mods > Analog FPV (or `tg config analog key=value`):
 |---|---|---|
 | `bandwidth` | 20 MHz | 20 MHz has less grain and stronger colour on a weak link; 10 MHz leaves the radio more spare time. The picture starts again within a second when it changes. |
 | `antennas` | All four | All four antennas combined on the goggles, the best two, or the best one alone. The picture starts again within a second when it changes. |
+| `mrc_engine` | CPU | On N3, `DSP (experimental)` enables experimental four-antenna combining at either bandwidth, with automatic CPU fallback. Requires CP offload. See [N3 limits](#goggles-n3) before using it. |
 | `picture_shape` | 4:3 | `16:9` fills the whole panel (1920x1080), for a camera that sends 16:9: in an analog signal it looks squeezed in 4:3 (1440x1080). `Native 2x` centres 1280x960 with doubled pixels across and exact 2x NTSC height (4:3 on PAL), keeping the OSD crisp. The signal does not say which it is. The picture starts again a second or two after it changes. |
 | `click_filter` | Phase impulses | White and black dots of a weak signal. `Single samples`: a sample of frequency far outside both neighbours is replaced by their mean. `Phase impulses`: a sample of phase thrown off and back goes midway (about 2.5 dB better on recordings, see [FM-CLICKS.md](FM-CLICKS.md)). `Off`. A `1` or `0` saved before these choices counts as the default. Applies at once. |
 | `channel_filter` | on | All four antennas: a 6 MHz low-pass on the combined signal before its phase is taken. Applies at once. |
@@ -134,6 +135,10 @@ The measurements in the other chapters are the Goggles 3's.
 - **Radio.** Four antennas, none in the headband. DJI's firmware receives with two of them; words in its RAM turn on the others.
   Its search knows two slots and gives only one of them a bandwidth of its own, so another bandwidth takes a tune. What was
   measured on the way is in [N3-receiver-notes.md](N3-receiver-notes.md).
+- **DSP offload.** CPU is the default. With **All four** and **CP offload** on, **DSP offload** offers
+  **DSP (experimental)** at 10 or 20 MHz, with automatic CPU fallback. The choice is saved. Changing processors restarts the picture.
+  Earlier saved `CP` and `CEVA + CP fallback` values fall back to CPU after this rename; select DSP again to opt in.
+  The SDK shares settings across models. Goggles 3 ignores this choice and has no CEVA worker.
 - **Panel and USB.** N3 uses whole fields and reads the USB transfer directly. It keeps the stock panel clock
   and does not map physical memory.
 - **Menu.** DJI's UI has no More menu on the N3. The tinkerglass console is the first row of the main menu (middle button), so where
@@ -141,7 +146,18 @@ The measurements in the other chapters are the Goggles 3's.
 - **2.4 GHz.** DJI's module stays on: how to put it to sleep is not known here. Keep the goggles some metres from a 2.4 GHz
   transmitter's antenna and check the link before take-off.
 
-On one Goggles N3 with one NTSC transmitter (2026-12-19): in flight at 10 MHz (one stream of 23 minutes) and at 20 MHz (some
+**CEVA is experimental and for bench use only.** Keep the aircraft off and stop other radio software.
+Set **DSP offload** to **CPU** again before leaving the bench. The HUD follows the received blocks. A brief **CP** during CEVA viewing
+can mean a split block or too little time to submit work. **CP FALLBACK** means a failed job or startup.
+**HOST** means the goggles are combining the samples. **WAIT** means no recent engine report.
+**Recovery pending** means the service has yet to verify a return to stock. If it persists,
+stop and check O4 before using the radio again. **Power cycle required** means the service
+could not confirm worker shutdown or stock recovery. Power the goggles fully off and on
+before using analog again. Do not delete the ownership marker.
+See [how startup, fallback and verification work](tools/ceva/README.md).
+
+The following flight reports predate this change and do not qualify CEVA. On one Goggles N3 with one NTSC
+transmitter (2026-12-19): in flight at 10 MHz (one stream of 23 minutes) and at 20 MHz (some
 minutes), no restart of the radio, no sample lost; recordings, and going between O4 with an aircraft and analog. On a weak
 signal 10 MHz looked a little better to the pilot and 20 MHz had the better colours. Other pilots flew it on their own N3s, with PAL
 cameras too, and reported no problems (2026-12-20).
@@ -279,7 +295,7 @@ In the mod's data folder (`analog_dir` in [contract/device.json](https://github.
 | `analog.status` | service, picture | `state`, `link`, `video`, `noise`, `sync`, `lines` (% of lines whose sync came on time; from 50 there is a `link`, and after two seconds `video`, also where the transmitter measures as noisy), `signal_db`, `channel`, `freq_mhz`, `standard` |
 | `scan-results.txt` | search | `band ch freq nf level est_dbm hit` |
 | `radio-clock` | picture | how far the radio's clock is off the goggles', in ppm |
-| `radio` | service | the boot in which the radio is ours; without a running service the UI starts one to clean up |
+| `radio` | service | boot ID, prefixed with `dsp` during CEVA ownership or `blocked` after an unconfirmed shutdown |
 | `analog-enter`, `menu.cmd`, `analog-leave` | the preload | a press in Select Aircraft, on its way to the entry worker |
 | `service.lock`, `list.lock` | service; list, playback | one service; the picture pauses while the second one is held |
 | `flying` | the preload | there while an O4 aircraft is armed: the list and the service leave the radio alone |

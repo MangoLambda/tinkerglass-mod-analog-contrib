@@ -26,6 +26,9 @@
 #include "../view/headband.h"
 #include "cp_mrc4.h"
 #include "cp_offload.h"
+#if TG_CP_LAYOUT == 2
+#include "../view/mrc_report.h"
+#endif
 #if TG_TUNE_LAYOUT == 2
 #include "n3_scan_slot.h"
 #endif
@@ -432,6 +435,15 @@ COLD static uint32_t tune_5g_sync(uint32_t nf, uint32_t *out_ms)
 #define PK_RING_MAX   (PK_RING_MS * PK_SUBFRAME)
 #define PK_RING_LEN   g_pk_len
 #define PK_OUT_CACHED TG_RING_OUT   /* frame buffer right after the ring, inside R13 (64 KiB) */
+
+#if PK_N3
+#include "n3_mrc_layout.h"
+_Static_assert(PK_RING_BASE == 0x732f0000u && PK_RING_MS == 6u && PK_SUBFRAME == 122880u &&
+               PK_RING_BASE + PK_RING_MAX == PK_OUT_CACHED, "N3 capture geometry");
+_Static_assert(PK_OUT_CACHED + IQP_PACKED_BYTES == N3_FRAME_END &&
+               IQP_SMALL_N == N3_PIECE && TG_RING_MPU_RASR == 0x130b8729u,
+               "N3 frame, cache window or CP geometry changed");
+#endif
 
 #define SCB_CCR       0xe000ed14u
 #define SCB_CCSIDR    0xe000ed80u
@@ -1734,6 +1746,8 @@ COLD static void run_iq_stream_small(void *dev, uint32_t a0, uint32_t a1, uint32
 #if PK_N3
             ok = n3_clean(base, 0x0fu, flags, 1u);
             m->out = SM_OUT;
+            /* A legacy CP producer does not fill the two extension words. */
+            for (unsigned i = 0; i < CP_STREAM_SLOTS; ++i) m->p[i].rsv[0] = m->p[i].rsv[1] = 0;
 #endif
             for (uint32_t i = 0; i < CP_STREAM_SLOTS; i++) g_sm_pkt[i].w[15] = 0u;
             const uint32_t wr = REG32(base + 0x5cu) - PK_RING_BASE;
@@ -1816,7 +1830,11 @@ COLD static void run_iq_stream_small(void *dev, uint32_t a0, uint32_t a1, uint32
         ant[1] |= hb_word1(&g_hb.h, (int)g_hb.looked, (int)g_hb.side, (int)g_hb.used);
         ant[2] |= hb_word2(g_hb.gain);
         g_hb.looked = 0u;
-        *(volatile uint32_t *)(void *)(buf + IQP_SMALL_BYTES - 4u) = 0x5a010000u | (g_sm_seq++ & 0xffffu);
+        const uint32_t commit = 0x5a010000u | (g_sm_seq++ & 0xffffu);
+#if PK_N3
+        mrc_stamp_slot(buf + sizeof *fh, fh->seq, commit, k, p->rsv[0], p->rsv[1]);
+#endif
+        *(volatile uint32_t *)(void *)(buf + IQP_SMALL_BYTES - 4u) = commit;
         void *const pkt = PKT_INIT((void *)d, (void *)buf, IQP_SMALL_BYTES);
         d->w[5] = IQP_SMALL_BYTES; d->w[12] = (uint32_t)(uintptr_t)&sm_sent; d->w[15] = 1u;
         __asm__ volatile("dsb sy" ::: "memory");
@@ -2339,7 +2357,7 @@ COLD static void odji_sdr_task(void *arg)
         case CMD_W32_BATCH: {
             uint32_t pairs = req->a0;
             /* all that it announces, or nothing: the rest of the buffer is an older request's */
-            if (pairs > 64u || (uint32_t)n < sizeof(struct odji_req) + pairs * 8u) pairs = 0u;
+            if (pairs > 128u || (uint32_t)n < sizeof(struct odji_req) + pairs * 8u) pairs = 0u;
             const uint32_t *kv = (const uint32_t *)(g_rx_buf + sizeof(struct odji_req));
             uint32_t ok = 0u;
             for (uint32_t i = 0; i < pairs; i++) {
@@ -2348,6 +2366,8 @@ COLD static void odji_sdr_task(void *arg)
                 REG32(a) = kv[i * 2u + 1u];
                 ok++;
             }
+            /* publish before the reply: the L1C trampoline and boot words are read by other cores */
+            __asm__ volatile("dsb sy\n\tisb sy" ::: "memory");
             send_rsp(opened, CMD_W32_BATCH, ok, NULL, 0u);
             break;
         }

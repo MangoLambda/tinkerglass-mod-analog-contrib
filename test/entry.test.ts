@@ -7,7 +7,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { linuxC } from "../../../host/testing.ts";
 import { genHeader } from "../../../host/cli/src/gen.ts";
-import { contractOf, g3Contract } from "./host-contract.ts";
+import { contractOf } from "./host-contract.ts";
 import { fileURLToPath } from "node:url";
 import { tmpDir } from "../../../host/leftovers.ts";
 
@@ -17,12 +17,15 @@ const DIR = resolve(dirname(fileURLToPath(import.meta.url)));
 const BIN = tmpDir("tg-entry-");
 
 before(() => {
-  execFileSync("cc", [
-    "-include", g3Contract(BIN),
-    "-O1", "-Wall", "-Wextra", "-Wno-unused-parameter", "-std=gnu11",
-    "-I", join(DIR, "../../../device/sdk"), "-I", join(DIR, "../gen"),
-    "-o", join(BIN, "entry_test"), join(DIR, "entry_test.c"), "-lm",
-  ], { stdio: "inherit" });
+  for (const platform of ["zv300", "zv902"] as const) {
+    writeFileSync(join(BIN, "tg_contract.h"), genHeader(platform));
+    execFileSync("cc", [
+      "-include", contractOf(BIN, platform),
+      "-O1", "-Wall", "-Wextra", "-Wno-unused-parameter", "-std=gnu11",
+      "-I", BIN, "-I", join(DIR, "../../../device/sdk"), "-I", join(DIR, "../gen"),
+      "-o", join(BIN, "entry-" + platform), join(DIR, "entry_test.c"), "-lm",
+    ], { stdio: "inherit" });
+  }
 });
 after(() => rmSync(BIN, { recursive: true, force: true }));
 
@@ -38,7 +41,7 @@ test("each platform starts its own installed viewer with a separate hook argumen
   }
 });
 
-test("freshness, armed, the entry table, and the tune command", () => {
-  const r = spawnSync(join(BIN, "entry_test"), { encoding: "utf8" });
+for (const platform of ["zv300", "zv902"]) test(`${platform} entry decisions, tune command and recovery status`, () => {
+  const r = spawnSync(join(BIN, "entry-" + platform), { encoding: "utf8" });
   assert.equal(r.status, 0, `the C test failed:\n${r.stdout ?? ""}${r.stderr ?? ""}`);
 });

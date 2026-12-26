@@ -36,6 +36,7 @@
 #include <unistd.h>
 
 #include "files_lock.h"
+#include "view/radio_owner.h"
 #include "tg.h"
 #include "tg_analog_contract.h"
 #include "tg_request.h"
@@ -44,6 +45,7 @@
 #include "record.h"
 #include "see_through.h"
 #include "stock_ui.h"
+#include "view/mrc_engine.h"
 
 #define ENTER_FRESH_MS 5000
 #define POLL_MS 250
@@ -168,7 +170,13 @@ static int home_text(char *out, size_t n, const char *self, const char *conf, co
     int tone = GREY;
     const char *value = "Off", *shortv = "Off";
     snprintf(detail, sizeof detail, "%s", flying ? "O4 armed" : chan);
-    if (!running && !coming) {
+    if (TG_CP_LAYOUT == 2 && !running && !strcmp(status, "state=blocked\n")) {
+        tone = RED; value = "Power cycle required"; shortv = "Blocked";
+        snprintf(detail, sizeof detail, "Radio recovery unconfirmed");
+    } else if (TG_CP_LAYOUT == 2 && !running && !strcmp(status, "state=recovery\n")) {
+        tone = AMBER; value = "Recovery pending"; shortv = "Recovery";
+        snprintf(detail, sizeof detail, "%s", flying ? "O4 armed" : "Check O4 radio");
+    } else if (!running && !coming) {
         if (failed) { tone = RED; value = "Failed"; shortv = "Failed"; snprintf(detail, sizeof detail, "Back to O4"); }
     } else if (!running || !strncmp(status, "state=starting\n", 15)) {
         tone = AMBER; value = "Starting\xe2\x80\xa6"; shortv = "Starting";
@@ -200,8 +208,24 @@ static int home_text(char *out, size_t n, const char *self, const char *conf, co
         tone = AMBER; value = "Stopping\xe2\x80\xa6"; shortv = "Stopping";
         snprintf(detail, sizeof detail, "Back to O4");
     }
-    const int k = snprintf(out, n, "%stone=%s\nvalue=%s\ndetail=%s\nshort=%s\npill=picture %s -\n", self, tones[tone],
-                           value, detail, shortv, tones[tone]);
+    /* Only the active viewer publishes an engine. Use known labels only. */
+    const char *tag = "";
+    if (TG_CP_LAYOUT == 2 && running && !strncmp(status, "state=viewing\n", 14)) {
+        const char *engine = kv_find(status, "mrc_engine");
+        if (engine) {
+            size_t len = strcspn(engine, "\n");
+            for (unsigned i = MRC_CP; i <= MRC_WAIT; ++i) {
+                const char *label = mrc_label(i);
+                if (!len || strlen(label) != len || memcmp(engine, label, len)) continue;
+                tag = label;
+                if (i == MRC_FALLBACK || i == MRC_WAIT) tone = AMBER;
+                if (i == MRC_ERROR) tone = RED;
+                break;
+            }
+        }
+    }
+    const int k = snprintf(out, n, "%stone=%s\nvalue=%s\ndetail=%s\nshort=%s\npill=picture %s -\n%s%s%s", self, tones[tone],
+                           value, detail, shortv, tones[tone], *tag ? "tag=" : "", tag, *tag ? "\n" : "");
     return k > 0 && (size_t)k < n ? k : -1;
 }
 
@@ -394,7 +418,7 @@ static void service_step(void)
     static char text[65536], conf[8192], status[512];
     static int quiet, starts, have_st;
     static struct stat started_st;
-    char last[96], boot[64], mark[64], line[64];
+    char last[96], line[64];
     if (quiet > 0) { quiet--; return; }
     if (starts && !service_runs() && have_st && status_changed(g_status, &started_st) &&
         read_file(g_status, status, sizeof status) > 0 && clean_exit_ack(status, 1)) {
@@ -402,8 +426,8 @@ static void service_step(void)
         have_st = 0;
     }
     int cmd = read_file(g_cmd, text, sizeof text) > 0;
-    int ours = read_file(g_radio, mark, sizeof mark) > 0 &&
-               read_file("/proc/sys/kernel/random/boot_id", boot, sizeof boot) > 0 && !strcmp(mark, boot);
+    const enum radio_owner owner = radio_owner_read(g_radio);
+    int ours = owner == OWNER_RADIO || owner == OWNER_DSP;
     if (!cmd && !ours) return;
     if (service_runs()) {
         if (starts && read_file(g_status, status, sizeof status) > 0 && works(status)) {
@@ -492,7 +516,13 @@ static void home_step(void)
     if (read_file(g_status, status, sizeof status) < 0) status[0] = 0;
     if (running) { seen = 1; failed = 0; }
     else if (seen) { seen = 0; failed = !strncmp(status, "state=failed\n", 13); }
-    if (home_text(text, sizeof text, self, conf, running ? status : "", running, g_coming > 0,
+    const char *display = running ? status : "";
+    if (TG_CP_LAYOUT == 2 && !running) {
+        const enum radio_owner owner = radio_owner_read(g_radio);
+        if (owner == OWNER_BLOCKED) display = "state=blocked\n";
+        else if (owner != OWNER_NONE && owner != OWNER_PREVIOUS) display = "state=recovery\n";
+    }
+    if (home_text(text, sizeof text, self, conf, display, running, g_coming > 0,
                   stock_ui_flying(), failed) < 0 || !strcmp(text, last)) return;
     if (tg_status_store(g_home, text) == 0) snprintf(last, sizeof last, "%s", text);
 }

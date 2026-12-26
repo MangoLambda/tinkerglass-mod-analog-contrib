@@ -7,6 +7,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/usb/ch9.h>
 #include <linux/usbdevice_fs.h>
 #include <poll.h>
 #include <pthread.h>
@@ -63,6 +64,7 @@ static struct {
 
     pthread_t th; int running;
     int stop;                           /* atomic */
+    int no_restart;                     /* fixed before starting the reader */
     req_t first;
     pthread_mutex_t mu; pthread_cond_t cv;
     radio_frame_t *ring; unsigned wr, rd;
@@ -110,7 +112,7 @@ static int command(uint32_t cmd, uint32_t a0, uint32_t *status) {
     memcpy(&r, body, sizeof r);
     if (r.magic != MAGIC || r.cmd != cmd || r.len > sizeof body) return -1;
     for (uint32_t got = 0; got < r.len;) {
-        int n = bulk(R.ep_in, body, sizeof body, 3000);
+        int n = bulk(R.ep_in, body, sizeof body, R.hasty ? 150 : 3000);
         if (n <= 0) return -1;
         got += (uint32_t)n;
     }
@@ -129,6 +131,74 @@ static int read_word(uint32_t addr, uint32_t *v) {
     return 0;
 }
 
+#if TG_CP_LAYOUT == 2
+/* ---- N3 CEVA startup: bounded access to the radio's RAM through the receive hook ---- */
+static int attach(int quiet);
+static int ram_left_ms(int64_t deadline_ms, const volatile int *stop) {
+    if (stop && *stop) return -1;
+    const int64_t now = (int64_t)(now_us() / 1000u);
+    if (now >= deadline_ms) return -1;
+    const int64_t left = deadline_ms - now;
+    return left > 1000 ? 1000 : (int)left;
+}
+
+static int bulk_in_bounded(void *data, unsigned len, int64_t deadline_ms, const volatile int *stop) {
+    for (int empty = 0; empty < 8; empty++) {
+        const int ms = ram_left_ms(deadline_ms, stop);
+        if (ms < 0) return -1;
+        const int n = bulk(R.ep_in, data, len, (unsigned)ms);
+        if (n != 0) return n;
+    }
+    return -1;
+}
+
+int radio_ram_open(void) {
+    if (R.fd >= 0) return -1;
+    R.hasty = 1;                         /* the hook answers at once; do not wait 5 s on a bad state */
+    const int r = attach(1);
+    R.hasty = 0;
+    return r == 0 ? 0 : -1;
+}
+
+void radio_ram_close(void) {
+    if (R.fd >= 0) { close(R.fd); R.fd = -1; }
+}
+
+int radio_ram_read(uint32_t addr, void *buf, uint32_t len, int64_t deadline_ms, const volatile int *stop) {
+    if (R.fd < 0 || !buf || len == 0u || len > 0x00100000u) return -1;
+    const req_t q = { MAGIC, CMD_READ, { addr, len, 0, 0 } };
+    int ms = ram_left_ms(deadline_ms, stop);
+    if (ms < 0 || bulk(R.ep_out, (void *)&q, sizeof q, (unsigned)ms) != (int)sizeof q) return -1;
+    rsp_t r;
+    if (bulk_in_bounded(&r, sizeof r, deadline_ms, stop) != (int)sizeof r) return -1;
+    if (r.magic != MAGIC || r.cmd != CMD_READ || r.status != 0u || r.len != len) return -1;
+    uint8_t *out = (uint8_t *)buf;
+    for (uint32_t got = 0u; got < len;) {
+        const uint32_t want = len - got > 4096u ? 4096u : len - got;
+        const int n = bulk_in_bounded(out + got, want, deadline_ms, stop);
+        if (n <= 0) return -1;
+        got += (uint32_t)n;
+    }
+    return 0;
+}
+
+int radio_ram_write_words(const uint32_t *pairs, uint32_t count, int64_t deadline_ms, const volatile int *stop) {
+    if (R.fd < 0 || !pairs || count == 0u || count > 128u) return -1;
+    uint8_t tx[sizeof(req_t) + 128u * 8u];
+    const req_t q = { MAGIC, CMD_WRITE, { count, 0, 0, 0 } };
+    memcpy(tx, &q, sizeof q);
+    memcpy(tx + sizeof q, pairs, (size_t)count * 8u);
+    const unsigned tx_len = (unsigned)(sizeof q + (size_t)count * 8u);
+    int ms = ram_left_ms(deadline_ms, stop);
+    if (ms < 0 || bulk(R.ep_out, tx, tx_len, (unsigned)ms) != (int)tx_len) return -1;
+    rsp_t r;
+    if (bulk_in_bounded(&r, sizeof r, deadline_ms, stop) != (int)sizeof r) return -1;
+    if (r.magic != MAGIC || r.cmd != CMD_WRITE || r.len != 0u || r.status != count) return -1;
+    return 0;
+}
+
+#endif
+
 /* The bulk endpoints of interface 10, from the descriptors usbfs returns */
 static int endpoints(void) {
     uint8_t d[4096];
@@ -142,6 +212,31 @@ static int endpoints(void) {
         }
     }
     return R.ep_in && R.ep_out ? 0 : -1;
+}
+
+/* Only after load.c witnessed DJI's boot sequence. Never send a hook
+ * command to the stock firmware. Confirm the claimed interface is live
+ * with a standard read-only USB request. Closing fd releases the claim. */
+int radio_interface_ready(int fd) {
+    if (fd < 0 || R.fd >= 0) return 0;
+    unsigned iface = IFACE;
+    R.fd = fd;
+    int found = endpoints() == 0;
+    R.fd = -1;
+    if (!found) { fprintf(stderr, "radio: missing receive endpoints\n"); return 0; }
+    if (ioctl(fd, USBDEVFS_CLAIMINTERFACE, &iface) < 0) {
+        fprintf(stderr, "radio: receive interface claim: %s\n", strerror(errno));
+        return 0;
+    }
+    uint8_t config = 0;
+    struct usbdevfs_ctrltransfer q = {
+        .bRequestType = USB_DIR_IN | USB_TYPE_STANDARD | USB_RECIP_DEVICE,
+        .bRequest = USB_REQ_GET_CONFIGURATION, .wLength = 1, .timeout = 500, .data = &config
+    };
+    int n = ioctl(fd, USBDEVFS_CONTROL, &q);
+    if (n == 1 && config != 0) return 1;
+    fprintf(stderr, "radio: USB configuration: %s\n", n < 0 ? strerror(errno) : "missing or inactive");
+    return 0;
 }
 
 static int gain_known(void);
@@ -522,6 +617,9 @@ static int take_frame(unsigned bytes) {
     const unsigned fmt = f->u.h.fmt & IQP_FMT_MASK;
     if (R.small && (fmt != IQP_FMT_IQ8_MRC4 || f->u.h.n != IQP_SMALL_N)) return -1;
     if (!R.small && !iqp_payload_fits(fmt, f->u.h.n, bytes)) return -1;
+#if TG_CP_LAYOUT == 2
+    f->mrc = mrc_read(&f->u.h, f->body, bytes, R.small, mrc_supported_mode(TG_CP_LAYOUT, R.flags));
+#endif
     if (R.epoch_wait && --R.epoch_wait == 0) { R.epoch++; R.gain_in = R.gain_now; }
     f->led = (R.first.a[3] & IQP_F_FAST_GAIN) && f->u.h.shift >= IQP_GAIN_LEAST;
     if (f->led) {
@@ -536,6 +634,9 @@ static int take_frame(unsigned bytes) {
     else { f->u.h.lost += R.carry; R.carry = 0; f->t_us = now_us(); }
     pthread_mutex_lock(&R.mu);
     R.st.frames++;
+#if TG_CP_LAYOUT == 2
+    R.st.engines[f->mrc.engine <= MRC_WAIT ? f->mrc.engine : MRC_ERROR]++;
+#endif
     if (take) { }
     else if (full) R.st.overruns++;
     else { R.wr++; pthread_cond_signal(&R.cv); }
@@ -783,12 +884,12 @@ static void *reader(void *arg) {
         if (r == 0) break;
         if (R.st.frames - before > 500) tries = 0;
         /* never a picture's worth from CP: the goggles combine the antennas. What worked and broke off is another matter */
-        if (R.small && !__atomic_load_n(&R.stop, __ATOMIC_ACQUIRE) && (R.refused || (tries && R.st.frames < 500 && !R.unclean))) {
+        if (!R.no_restart && R.small && !__atomic_load_n(&R.stop, __ATOMIC_ACQUIRE) && (R.refused || (tries && R.st.frames < 500 && !R.unclean))) {
             fprintf(stderr, "radio: its second core %s, whole frames from now on\n", R.refused ? "does not answer" : "sends nothing");
             plan(0);
             tries = 0;
         }
-        const int over = __atomic_load_n(&R.stop, __ATOMIC_ACQUIRE) || tries >= 3;
+        const int over = R.no_restart || __atomic_load_n(&R.stop, __ATOMIC_ACQUIRE) || tries >= 3;
         pthread_mutex_lock(&R.mu);
         if (over) R.st.failed = 1;
         else R.st.restarts++;
@@ -807,6 +908,7 @@ static void *reader(void *arg) {
     return NULL;
 }
 
+void radio_no_restart(void) { R.no_restart = 1; }
 void radio_direct(void (*take)(radio_frame_t *)) { __atomic_store_n(&R.direct, take, __ATOMIC_RELEASE); }
 int radio_small(void) { return __atomic_load_n(&R.small, __ATOMIC_ACQUIRE); }
 
@@ -821,8 +923,9 @@ int radio_start(int antennas, uint32_t flags) {
         for (int i = 0; i < SMALL_URBS; i++) {
             void *m = mmap(NULL, IQP_SMALL_URB, PROT_READ | PROT_WRITE, MAP_SHARED, R.fd, 0);
             if (m == MAP_FAILED) {
-                fprintf(stderr, "radio: no memory for small pieces, whole frames instead\n");
                 while (i--) { munmap(R.sbuf[i], IQP_SMALL_URB); R.sbuf[i] = NULL; }
+                if (R.no_restart) return -1;
+                fprintf(stderr, "radio: no memory for small pieces, whole frames instead\n");
                 plan(0);
                 break;
             }
@@ -832,6 +935,7 @@ int radio_start(int antennas, uint32_t flags) {
         if (R.small) twins_find();
 #endif
     }
+    if (R.no_restart && !R.small) return -1;  /* no HOST retry while CEVA owns the radio */
     if (pthread_create(&R.th, NULL, reader, NULL) != 0) return -1;
     R.running = 1;
     return 0;
